@@ -1,10 +1,21 @@
-/* Datos: D1.1, interfaz informativa sin modelo, herramientas ni persistencia. */
+import { resolverFotoPrivada } from './operaciones-tb4.js';
+
+/* Datos: interfaz temporal; la integración productiva se activa solo por configuración de despliegue. */
 const montajes = new WeakMap();
 const MAX_TEXTO = 1000;
 const MAX_MENSAJES = 20;
-const BIENVENIDA = '¡Hola! Soy el asistente de CampusLoop. Pronto podré ayudarte a encontrar artículos, consultar tus reservas y preparar publicaciones.';
-const LISTA = 'Demostración local · sin conexión a IA';
-const PENDIENTE = 'Integración pendiente · mensaje solo en esta página';
+const UUID_AGENTE_UI = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const borradorPublicacionValido = b => b && typeof b === 'object' && !Array.isArray(b)
+  && Object.keys(b).sort().join(',') === 'campusId,campusNombre,categoriaId,categoriaNombre,condicion,descripcion,precioCentimos,titulo'
+  && typeof b.titulo === 'string' && !!b.titulo.trim() && Array.from(b.titulo).length <= 100
+  && typeof b.descripcion === 'string' && !!b.descripcion.trim() && Array.from(b.descripcion).length <= 1000
+  && UUID_AGENTE_UI.test(b.categoriaId) && UUID_AGENTE_UI.test(b.campusId)
+  && typeof b.categoriaNombre === 'string' && !!b.categoriaNombre.trim() && Array.from(b.categoriaNombre).length <= 150
+  && typeof b.campusNombre === 'string' && !!b.campusNombre.trim() && Array.from(b.campusNombre).length <= 150
+  && Number.isSafeInteger(b.precioCentimos) && b.precioCentimos > 0
+  && ['nuevo', 'como_nuevo', 'buen_estado', 'usado'].includes(b.condicion);
+const BIENVENIDA = '¡Hola! Soy el asistente de CampusLoop. Puedo ayudarte a buscar artículos, consultar tu cuenta y preparar publicaciones.';
+const LISTA = 'Servicio no disponible';
 const ERRORES_VOZ = {
   'not-allowed': 'El navegador bloqueó la voz por permisos, privacidad o seguridad. Revisa el permiso del micrófono; puedes escribir.',
   'service-not-allowed': 'El navegador no permite este servicio de reconocimiento. Puedes seguir escribiendo.',
@@ -26,10 +37,13 @@ export function montarAgente({ documento = globalThis.document,
   if (anterior?.raiz.isConnected) return anterior;
   anterior?.desmontar();
   const ventana = documento.defaultView;
-  let viva = true, abierta = false, reconocimiento = null, locucion = null;
-  let secuenciaVoz = 0, enviando = false;
-  const historial = [], limpiezas = [], temporales = [];
-  const accionesMemoria = new Set();
+  let viva = true, abierta = false, reconocimiento = null, locucion = null, locucionBoton = null;
+  let lecturaAutomatica = false, temporizadorLectura = null;
+  let secuenciaVoz = 0, enviando = false, envioActual = null;
+  const historial = [], historialVisual = [], limpiezas = [], temporales = [];
+  let restaurada = false, silenciarVisual = false;
+  let borradorConversacion = null;
+  const accionesMemoria = new Set(), accionesEstadoConversacion = new Set();
   const accionesEnvio = new Set(), accionesCancelacion = new Set();
   let mensajeMemoria = null;
   const diagnosticoVoz = { intentos: 0, eventos: [] };
@@ -78,23 +92,24 @@ export function montarAgente({ documento = globalThis.document,
   const avatar = nodo('div', 'avatar'); avatar.append(icono('robot')); avatar.setAttribute('aria-hidden', 'true');
   const identidad = nodo('div', 'identidad');
   const titulo = nodo('h2', 'titulo', 'Asistente CampusLoop'); titulo.id = `${prefijo}-titulo`;
-  identidad.append(titulo, nodo('p', 'disponibilidad', 'En preparación'));
+  const disponibilidad = nodo('p', 'disponibilidad', LISTA);
+  identidad.append(titulo, disponibilidad);
   const cerrarBoton = botonIcono('cerrar', 'cerrar', 'Cerrar asistente CampusLoop');
   cabecera.append(avatar, identidad, cerrarBoton);
   const estado = nodo('p', 'estado', LISTA);
   estado.setAttribute('role', 'status'); estado.setAttribute('aria-atomic', 'true');
   const mensajes = nodo('div', 'mensajes'); mensajes.setAttribute('role', 'log');
-  mensajes.setAttribute('aria-label', 'Mensajes de prueba del asistente');
+  mensajes.setAttribute('aria-label', 'Conversación con el asistente');
   mensajes.setAttribute('aria-live', 'polite'); mensajes.setAttribute('aria-relevant', 'additions');
   mensajes.setAttribute('aria-atomic', 'false'); mensajes.tabIndex = 0;
-  const aviso = nodo('p', 'aviso', 'Mensajes escritos o dictados: temporales. El contexto de búsqueda permitido solo se guarda con consentimiento. IA no conectada.');
+  const aviso = nodo('p', 'aviso', 'Tus mensajes son temporales. El contexto de búsqueda permitido solo se guarda con consentimiento.');
   aviso.id = `${prefijo}-aviso`;
   const vozAviso = nodo('p', 'aviso', typeof Reconocimiento === 'function'
     ? 'Voz: el micrófono se activa al pulsarlo. La transcripción puede usar un servicio del navegador; revisa el texto antes de enviarlo.'
     : 'Este navegador no ofrece reconocimiento de voz. Puedes continuar escribiendo.');
   vozAviso.id = `${prefijo}-voz-aviso`;
   const formulario = nodo('form', 'formulario'); formulario.noValidate = true;
-  const etiqueta = nodo('label', 'sr', 'Tu mensaje de prueba'); etiqueta.htmlFor = `${prefijo}-texto`;
+  const etiqueta = nodo('label', 'sr', 'Tu mensaje para el asistente'); etiqueta.htmlFor = `${prefijo}-texto`;
   const texto = nodo('textarea', 'texto'); texto.id = `${prefijo}-texto`; texto.rows = 1; texto.maxLength = MAX_TEXTO;
   texto.placeholder = 'Escribe un mensaje…';
   texto.setAttribute('aria-describedby', `${aviso.id} ${vozAviso.id} ${prefijo}-limite`);
@@ -102,7 +117,7 @@ export function montarAgente({ documento = globalThis.document,
   const error = nodo('p', 'error'); error.id = `${prefijo}-error`; error.hidden = true;
   error.setAttribute('role', 'alert');
   const composer = nodo('div', 'composer');
-  const enviar = botonIcono('enviar', 'enviar', 'Enviar mensaje de prueba local'); enviar.type = 'submit';
+  const enviar = botonIcono('enviar', 'enviar', 'Enviar mensaje al asistente'); enviar.type = 'submit';
   const cancelarSolicitud = boton('cancelar-solicitud', 'Cancelar solicitud'); cancelarSolicitud.hidden = true;
   const micro = botonIcono('micro', 'micro', 'Activar micrófono'); micro.disabled = typeof Reconocimiento !== 'function';
   micro.setAttribute('aria-pressed', 'false'); micro.setAttribute('aria-describedby', vozAviso.id);
@@ -113,9 +128,13 @@ export function montarAgente({ documento = globalThis.document,
   const leer = botonIcono('leer', 'altavoz', 'Leer bienvenida pública');
   leer.disabled = typeof sintesis?.speak !== 'function' || typeof sintesis?.cancel !== 'function' || typeof Locucion !== 'function';
   leer.setAttribute('aria-pressed', 'false');
+  const opcionLectura = nodo('label', 'lectura-automatica');
+  const activarLectura = documento.createElement('input'); activarLectura.type = 'checkbox'; activarLectura.checked = false;
+  activarLectura.disabled = leer.disabled;
+  opcionLectura.append(activarLectura, documento.createTextNode(' Leer nuevas respuestas en voz alta'));
   const ttsAviso = nodo('p', 'aviso', leer.disabled
     ? 'Lectura hablada no disponible. El texto sigue funcionando.'
-    : 'Lectura opcional: solo la bienvenida pública, nunca tus mensajes.');
+    : 'La lectura es opcional y está apagada al inicio. Según la voz disponible, el navegador podría usar un servicio de voz remoto. Nunca se leen tus mensajes.');
   const informacion = nodo('details', 'informacion');
   const detalles = nodo('div', 'detalles');
   const consentimiento = nodo('label', 'aviso'); consentimiento.hidden = true;
@@ -124,7 +143,7 @@ export function montarAgente({ documento = globalThis.document,
   consentimiento.append(recordar, consentimientoTexto);
   detalles.append(consentimiento, aviso, vozAviso, ttsAviso);
   informacion.append(nodo('summary', 'resumen', 'Privacidad y voz'), detalles);
-  utilidades.append(informacion, borrar);
+  utilidades.append(informacion, opcionLectura, borrar);
   const pie = nodo('div', 'pie'); pie.append(utilidades, formulario);
   panel.append(cabecera, estado, mensajes, pie);
   raiz.append(abrir, panel); documento.body.append(raiz);
@@ -135,12 +154,28 @@ export function montarAgente({ documento = globalThis.document,
   function registrarTemporal(item, rol, limpiar = () => {}) {
     temporales.push({ item, rol, limpiar });
     if (temporales.length <= MAX_MENSAJES) return;
-    const antiguo = temporales.shift(); antiguo.limpiar(); antiguo.item.remove();
-    if (antiguo.rol === 'usuario') historial.shift();
+    const antiguo = temporales.shift();
+    if (locucionBoton && antiguo.item.contains(locucionBoton)) detenerLectura();
+    antiguo.limpiar(); antiguo.item.remove();
   }
   function limpiarTemporales() {
+    detenerLectura();
     for (const entrada of temporales) { entrada.limpiar(); entrada.item.remove(); }
-    temporales.length = 0; historial.length = 0;
+    temporales.length = 0; historial.length = 0; historialVisual.length = 0;
+  }
+  function descartarBorrador() {
+    if (!viva) return;
+    for (let i = temporales.length - 1; i >= 0; i--) {
+      if (temporales[i].rol !== 'borrador') continue;
+      const entrada = temporales.splice(i, 1)[0];
+      if (locucionBoton && entrada.item.contains(locucionBoton)) detenerLectura();
+      entrada.limpiar(); entrada.item.remove();
+    }
+    borradorConversacion = null;
+    for (let i = historialVisual.length - 1; i >= 0; i--) {
+      if (historialVisual[i].tipo === 'borrador') historialVisual.splice(i, 1);
+    }
+    notificarEstadoConversacion();
   }
   function errorTexto(mensaje = '') {
     error.textContent = mensaje; error.hidden = !mensaje;
@@ -148,28 +183,103 @@ export function montarAgente({ documento = globalThis.document,
     texto.setAttribute('aria-describedby', `${aviso.id} ${vozAviso.id} ${limite.id}${mensaje ? ' ' + error.id : ''}`);
     if (mensaje) informar('Mensaje no enviado · revisa el campo');
   }
+  function contenidoSeguro(contenido) {
+    const caja = nodo('div', 'contenido');
+    let lista = null, tipoLista = null;
+    for (const linea of contenido.split('\n')) {
+      const viñeta = /^(?:[-*]\s+|\d+[.)]\s+)(.*)$/.exec(linea);
+      const tipo = viñeta ? (/^\d/.test(linea) ? 'ol' : 'ul') : null;
+      if (tipo !== tipoLista) { lista = tipo ? documento.createElement(tipo) : null; tipoLista = tipo; if (lista) caja.append(lista); }
+      const fila = documento.createElement(tipo ? 'li' : 'div');
+      const textoLinea = viñeta ? viñeta[1] : linea;
+      const partes = textoLinea.split(/(\*\*[^*\n]{1,200}\*\*)/g);
+      for (const parte of partes) {
+        if (parte.startsWith('**') && parte.endsWith('**')) {
+          const fuerte = documento.createElement('strong'); fuerte.textContent = parte.slice(2, -2); fila.append(fuerte);
+        } else fila.append(documento.createTextNode(parte));
+      }
+      (lista ?? caja).append(fila);
+    }
+    return caja;
+  }
   function agregarMensaje(rol, contenido, { bienvenida = false } = {}) {
     const cercaDelFinal = mensajes.scrollHeight - mensajes.scrollTop - mensajes.clientHeight < 48;
     const item = nodo('div', rol === 'usuario' ? 'mensaje-usuario' : 'mensaje-info');
-    item.append(nodo('span', 'sr', rol === 'usuario'
-      ? accionesEnvio.size ? 'Tú: ' : 'Tú · prueba local: '
-      : 'Información del asistente: '), nodo('p', 'contenido', contenido));
+    item.append(nodo('span', 'sr', rol === 'usuario' ? 'Tú: ' : 'Información del asistente: '),
+      rol === 'usuario' ? nodo('p', 'contenido', contenido) : contenidoSeguro(contenido));
     if (bienvenida) item.append(leer);
     mensajes.append(item);
     if (!bienvenida) registrarTemporal(item, rol);
+    if (!bienvenida && !silenciarVisual) {
+      historialVisual.push({ tipo: rol === 'usuario' ? 'usuario' : 'mensaje', texto: contenido,
+        ...(rol === 'usuario' ? { estado: 'pendiente' } : {}) });
+      if (historialVisual.length > MAX_MENSAJES) historialVisual.shift();
+      notificarEstadoConversacion();
+    }
     if (cercaDelFinal) mensajes.scrollTop = mensajes.scrollHeight;
     return item;
   }
   agregarMensaje('informacion', BIENVENIDA, { bienvenida: true });
-  function estadoLectura(activa) {
-    const etiqueta = activa ? 'Detener lectura de bienvenida' : 'Leer bienvenida pública';
-    leer.setAttribute('aria-pressed', String(activa)); leer.setAttribute('aria-label', etiqueta); leer.title = etiqueta;
-    leer.replaceChildren(icono(activa ? 'detener' : 'altavoz'));
+  function estadoLectura(botonActivo = null) {
+    for (const control of [leer, locucionBoton, botonActivo]) {
+      if (!control) continue;
+      const activa = control === botonActivo;
+      const bienvenida = control === leer;
+      const etiqueta = activa ? 'Detener lectura' : bienvenida ? 'Leer bienvenida pública' : 'Leer respuesta del asistente';
+      control.setAttribute('aria-pressed', String(activa)); control.setAttribute('aria-label', etiqueta); control.title = etiqueta;
+      control.replaceChildren(icono(activa ? 'detener' : 'altavoz'));
+    }
   }
   function detenerLectura(anunciar = false) {
-    const anterior = locucion; locucion = null; estadoLectura(false);
-    if (anterior) { anterior.onend = null; anterior.onerror = null; try { sintesis.cancel(); } catch { /* El texto sigue disponible. */ } }
-    if (anunciar && anterior) informar('Lectura detenida · integración pendiente');
+    if (temporizadorLectura !== null) ventana.clearTimeout?.(temporizadorLectura);
+    temporizadorLectura = null;
+    const anterior = locucion; locucion = null; estadoLectura(); locucionBoton = null;
+    if (anterior) { anterior.onstart = anterior.onend = anterior.onerror = null; try { sintesis.cancel(); } catch { /* El texto sigue disponible. */ } }
+    if (anunciar && anterior) informar('Lectura detenida.');
+  }
+  function textoParaLectura(valor) {
+    if (typeof valor !== 'string') return null;
+    const textoLimpio = valor.replace(/\*\*|[`#]/g, '').replace(/(?:^|\n)\s*(?:[-*]|\d+[.)])\s+/g, '\n').trim();
+    if (!textoLimpio || textoLimpio.length > 4000 || /https?:\/\/|www\.|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\beyJ[A-Za-z0-9_-]{15,}|\b(?:apikey|token|secret|password|contraseña|credenciales|authorization|bearer|UUID|RPC|SQL)\b|\bHTTP\s+\d{3}\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(textoLimpio)
+      || /^(?:error|servicio no disponible|no se pudo|validaci[oó]n|inesperado)\b/i.test(textoLimpio)
+      || /^[{[]/.test(textoLimpio)) return null;
+    return textoLimpio;
+  }
+  function vozPreferida() {
+    let voces;
+    try { voces = sintesis.getVoices?.() ?? []; } catch { voces = []; }
+    const españolas = Array.from(voces).filter(voz => /^es(?:-|$)/i.test(voz.lang));
+    const puntaje = voz => (/^es-PE$/i.test(voz.lang) ? 0 : /^es-(?:MX|CO|CL|AR|EC|BO|UY|VE|PY|CR|GT|SV|HN|NI|PA|DO|CU|PR)$/i.test(voz.lang) ? 1 : 2)
+      + (voz.localService ? 0 : 3);
+    return españolas.sort((a, b) => puntaje(a) - puntaje(b))[0] ?? null;
+  }
+  function leerTexto(valor, control) {
+    if (!viva || !abierta || documento.hidden || reconocimiento || leer.disabled || !control?.isConnected) return false;
+    const contenido = textoParaLectura(valor);
+    if (!contenido) return false;
+    detenerLectura();
+    try {
+      const nueva = new Locucion(contenido); nueva.lang = 'es-PE';
+      const voz = vozPreferida(); if (voz) nueva.voice = voz;
+      locucion = nueva; locucionBoton = control; estadoLectura(control);
+      let iniciada = false;
+      nueva.onstart = () => { iniciada = true; };
+      nueva.onend = () => {
+        if (viva && locucion === nueva) {
+          if (temporizadorLectura !== null) ventana.clearTimeout?.(temporizadorLectura);
+          temporizadorLectura = null; locucion = null; estadoLectura(); locucionBoton = null;
+          informar('Lectura finalizada.');
+        }
+      };
+      nueva.onerror = () => { if (viva && locucion === nueva) { detenerLectura(); informar('La lectura no está disponible. Puedes continuar con texto.'); } };
+      sintesis.speak(nueva);
+      temporizadorLectura = ventana.setTimeout(() => {
+        if (viva && locucion === nueva && !iniciada && sintesis.speaking !== true) {
+          detenerLectura(); informar('El navegador no inició la lectura. Puedes intentarlo con el altavoz.');
+        }
+      }, 5000);
+      return true;
+    } catch { detenerLectura(); informar('La lectura no está disponible. Puedes continuar con texto.'); return false; }
   }
   function detenerVoz(anunciar = false) {
     const anterior = reconocimiento; reconocimiento = null; secuenciaVoz++;
@@ -185,14 +295,30 @@ export function montarAgente({ documento = globalThis.document,
     if (!viva) return;
     abierta = false; detenerVoz(); detenerLectura(); panel.hidden = true; informacion.open = false;
     abrir.hidden = false; abrir.setAttribute('aria-expanded', 'false');
-    informar(enviando ? 'Procesando solicitud…' : accionesEnvio.size ? 'Integración offline de prueba disponible' : LISTA);
     if (devolverFoco) abrir.focus({ preventScroll: true });
+    notificarEstadoConversacion();
   }
   function abrirPanel() {
     if (!viva) return;
     abierta = true; panel.hidden = false; abrir.hidden = true; abrir.setAttribute('aria-expanded', 'true');
     texto.focus({ preventScroll: true }); actualizarGeometria();
     mensajes.scrollTop = mensajes.scrollHeight;
+    notificarEstadoConversacion();
+  }
+  function despacharMensaje(pendiente) {
+    if (!viva || enviando || !accionesEnvio.size || !pendiente.item.isConnected) return;
+    if (!pendiente.contexto) pendiente.contexto = guardarHistorial('usuario', pendiente.contenido, false);
+    enviando = true; envioActual = pendiente; enviar.disabled = true;
+    pendiente.item.dataset.estado = 'pendiente';
+    pendiente.aviso.textContent = '';
+    pendiente.reintentar.hidden = true;
+    cancelarSolicitud.hidden = false;
+    disponibilidad.textContent = 'Procesando';
+    informar('Procesando solicitud…');
+    for (const accion of accionesEnvio) {
+      try { Promise.resolve(accion(pendiente.contenido)).catch(() => finalizarSolicitud('No se pudo completar la solicitud.')); }
+      catch { finalizarSolicitud('No se pudo completar la solicitud.'); }
+    }
   }
   function enviarTexto(evento) {
     evento?.preventDefault();
@@ -202,52 +328,315 @@ export function montarAgente({ documento = globalThis.document,
       errorTexto(contenido ? 'El mensaje admite como máximo 1000 caracteres.' : 'Escribe un mensaje antes de enviar.');
       texto.focus(); return;
     }
-    enviando = true; enviar.disabled = true;
+    if (!accionesEnvio.size) {
+      errorTexto('Servicio no disponible. Intenta de nuevo cuando el agente esté conectado.');
+      disponibilidad.textContent = LISTA;
+      return;
+    }
     try {
-      detenerVoz(); errorTexto(); historial.push({ rol: 'usuario', texto: contenido });
+      detenerVoz(); errorTexto();
       const item = agregarMensaje('usuario', contenido);
-      if (accionesEnvio.size) {
-        item.dataset.estado = 'pendiente'; cancelarSolicitud.hidden = false;
-        informar('Procesando solicitud…');
-        for (const accion of accionesEnvio) {
-          try { Promise.resolve(accion(contenido)).catch(() => finalizarSolicitud('No se pudo completar la solicitud.')); }
-          catch { finalizarSolicitud('No se pudo completar la solicitud.'); }
-        }
-      } else {
-        item.dataset.estado = 'solo-local'; texto.value = ''; ajustarTexto(); informar(PENDIENTE);
-        enviando = false; enviar.disabled = false;
-      }
-    } catch { finalizarSolicitud('No se pudo completar la solicitud.'); }
+      const avisoEnvio = nodo('p', 'error');
+      avisoEnvio.setAttribute('role', 'status');
+      avisoEnvio.hidden = true;
+      const reintentar = boton('reintentar', 'Reintentar');
+      reintentar.hidden = true;
+      const pendiente = { contenido, item, aviso: avisoEnvio, reintentar,
+        visual: historialVisual.at(-1), contexto: guardarHistorial('usuario', contenido, false) };
+      reintentar.addEventListener('click', () => despacharMensaje(pendiente));
+      item.append(avisoEnvio, reintentar);
+      texto.value = ''; ajustarTexto();
+      despacharMensaje(pendiente);
+    } catch {
+      enviando = false; enviar.disabled = false; cancelarSolicitud.hidden = true;
+      informar('No se pudo enviar el mensaje.');
+    }
   }
   function finalizarSolicitud(mensaje, contenidoEnviado = null) {
     if (!viva) return;
+    const pendiente = envioActual;
+    envioActual = null;
     enviando = false; enviar.disabled = false; cancelarSolicitud.hidden = true;
-    if (contenidoEnviado !== null && texto.value.trim() === contenidoEnviado) { texto.value = ''; ajustarTexto(); }
+    const confirmada = contenidoEnviado !== null && pendiente?.contenido === contenidoEnviado;
+    if (pendiente?.visual) pendiente.visual.estado = confirmada ? 'confirmado' : 'error';
+    if (pendiente?.contexto) {
+      if (confirmada) pendiente.contexto.confirmado = true;
+      else {
+        const indice = historial.indexOf(pendiente.contexto);
+        if (indice !== -1) historial.splice(indice, 1);
+        pendiente.contexto = null;
+      }
+    }
+    if (pendiente?.item.isConnected) {
+      pendiente.item.dataset.estado = confirmada ? 'confirmado' : 'error';
+      pendiente.aviso.textContent = confirmada ? '' : mensaje;
+      pendiente.aviso.hidden = confirmada;
+      pendiente.reintentar.hidden = confirmada || !accionesEnvio.size;
+    }
+    if (pendiente) disponibilidad.textContent = confirmada ? 'Disponible'
+      : /inicia sesión/i.test(mensaje) ? 'Inicia sesión para utilizar el agente' : LISTA;
     informar(mensaje);
+    notificarEstadoConversacion();
   }
-  function presentarSalida(salida, aplicarBorrador) {
+  function guardarHistorial(rol, contenido, confirmado = true) {
+    if (!['usuario', 'asistente'].includes(rol) || typeof contenido !== 'string' || !contenido.trim()) return;
+    const entrada = { rol, texto: contenido.slice(0, 2000), confirmado };
+    historial.push(entrada);
+    if (historial.length > 20) historial.splice(0, historial.length - 20);
+    notificarEstadoConversacion();
+    return entrada;
+  }
+  function notificarEstadoConversacion() {
+    for (const callback of accionesEstadoConversacion) {
+      try { callback(obtenerEstadoConversacion()); } catch { /* El almacenamiento de sesión es opcional. */ }
+    }
+  }
+  function obtenerEstadoConversacion() {
+    return { historial: historial.filter(item => item.confirmado).map(({ rol, texto }) => ({ rol, texto })),
+      visual: historialVisual.slice(-MAX_MENSAJES).map(item => ({ ...item })),
+      borrador: borradorConversacion ? { ...borradorConversacion } : null, abierta };
+  }
+  function restaurarEstadoConversacion(estadoGuardado, aplicarBorrador, recuperarConsulta) {
+    if (!viva || restaurada || !estadoGuardado || typeof estadoGuardado !== 'object' || Array.isArray(estadoGuardado)
+      || !['borrador,historial', 'abierta,borrador,historial,visual'].includes(Object.keys(estadoGuardado).sort().join(','))
+      || !Array.isArray(estadoGuardado.historial) || estadoGuardado.historial.length > 20
+      || !(estadoGuardado.borrador === null || borradorPublicacionValido(estadoGuardado.borrador))) return false;
+    const entradas = estadoGuardado.historial;
+    if (entradas.some(item => !item || typeof item !== 'object' || Array.isArray(item)
+      || Object.keys(item).sort().join(',') !== 'rol,texto' || !['usuario', 'asistente'].includes(item.rol)
+      || typeof item.texto !== 'string' || !item.texto.trim() || item.texto.length > 2000)) return false;
+    const visual = estadoGuardado.visual ?? entradas.map(item => ({ tipo: item.rol === 'usuario' ? 'usuario' : 'mensaje',
+      texto: item.texto, ...(item.rol === 'usuario' ? { estado: 'confirmado' } : {}) }));
+    if (!Array.isArray(visual) || visual.length > MAX_MENSAJES || visual.some(item => !item || typeof item !== 'object'
+      || !['usuario', 'mensaje', 'consulta', 'publico', 'borrador'].includes(item.tipo)
+      || (['usuario', 'mensaje'].includes(item.tipo) && (typeof item.texto !== 'string' || !item.texto.trim()
+        || item.texto.length > 4000))
+      || (item.tipo === 'consulta' && !['cuenta_propietaria', 'estado_vendedor', 'publicaciones_propias', 'resultado_titular'].includes(item.consulta)))) return false;
+    limpiarTemporales(); mensajes.replaceChildren(); agregarMensaje('informacion', BIENVENIDA, { bienvenida: true });
+    for (const item of entradas) historial.push({ rol: item.rol, texto: item.texto, confirmado: true });
+    silenciarVisual = true;
+    for (const item of visual) {
+      const entrada = { ...item, ...(item.tipo === 'usuario' && item.estado === 'pendiente' ? { estado: 'error' } : {}) };
+      historialVisual.push(entrada);
+      if (item.tipo === 'usuario') {
+        const nodoMensaje = agregarMensaje('usuario', item.texto);
+        if (entrada.estado === 'error') {
+          const avisoEnvio = nodo('p', 'error', 'No se completó el envío. Puedes reintentar.');
+          const reintentar = boton('reintentar', 'Reintentar');
+          const pendiente = { contenido: item.texto, item: nodoMensaje, aviso: avisoEnvio, reintentar,
+            visual: entrada, contexto: null };
+          reintentar.addEventListener('click', () => despacharMensaje(pendiente));
+          nodoMensaje.append(avisoEnvio, reintentar);
+        }
+      } else if (item.tipo === 'mensaje') {
+        const restaurado = agregarMensaje('informacion', item.texto);
+        agregarControlLectura(restaurado, item.texto, false);
+      }
+      else if (item.tipo === 'publico') renderizarSalida(item.salida, aplicarBorrador);
+      else if (item.tipo === 'borrador' && estadoGuardado.borrador) renderizarSalida({ tipo: 'borrador_revisable',
+        datos: { tipo: 'borrador_publicacion', borrador: estadoGuardado.borrador, requiereRevisionHumana: true } }, aplicarBorrador);
+      else if (item.tipo === 'consulta') {
+        const marcador = agregarMensaje('informacion', 'Actualizando consulta de tu cuenta…');
+        if (typeof recuperarConsulta === 'function') void Promise.resolve(recuperarConsulta(item.consulta)).then(salida => {
+          if (!viva || !marcador.isConnected) return;
+          if (salida?.tipo !== item.consulta) {
+            marcador.textContent = 'No se pudo recuperar esta consulta.'; return;
+          }
+          const anteriores = new Set(mensajes.children);
+          silenciarVisual = true;
+          const correcta = renderizarSalida(salida, aplicarBorrador);
+          silenciarVisual = false;
+          if (correcta) {
+            for (const nuevo of [...mensajes.children].filter(n => !anteriores.has(n))) mensajes.insertBefore(nuevo, marcador);
+            marcador.remove();
+          } else marcador.textContent = 'No se pudo recuperar esta consulta.';
+        }).catch(() => { if (marcador.isConnected) marcador.textContent = 'No se pudo recuperar esta consulta.'; });
+      }
+    }
+    silenciarVisual = false;
+    restaurada = true;
+    if (estadoGuardado.abierta === true) abrirPanel();
+    notificarEstadoConversacion();
+    return true;
+  }
+  const rutasAgente = Object.freeze({
+    inicio: '/pages/marketplace/inicio.html', explorar: '/pages/marketplace/explorar.html',
+    cuenta: '/pages/cuenta/cuenta.html', publicaciones: '/pages/marketplace/mis-publicaciones.html',
+    reservas: '/pages/reservas/reservas.html', publicar: '/pages/marketplace/publicar.html',
+    activar_vendedor: '/pages/vendedor/activar-vendedor.html',
+  });
+  function presentarArticuloAgente(articulo, propio = false) {
+    if (!articulo || typeof articulo.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(articulo.id)) return null;
+    const tarjeta = nodo('article', 'resultado-articulo');
+    const imagen = documento.createElement('img'); imagen.className = 'resultado-articulo-foto';
+    imagen.alt = `Fotografía de ${articulo.titulo}`; imagen.hidden = true; imagen.loading = 'lazy';
+    const tituloArticulo = nodo('p', 'contenido', articulo.titulo);
+    const precioArticulo = nodo('p', 'contenido', new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(articulo.precioCentimos / 100));
+    const estadoArticulo = nodo('p', 'aviso', articulo.estado);
+    const enlace = documento.createElement('a'); enlace.href = `/pages/marketplace/detalle.html?id=${encodeURIComponent(articulo.id)}`;
+    enlace.textContent = 'Abrir detalle';
+    tarjeta.append(imagen, tituloArticulo, precioArticulo, estadoArticulo, enlace);
+    if (propio) tarjeta.dataset.propio = 'true';
+    void resolverFotoPrivada(articulo.id).then(r => {
+      if (viva && tarjeta.isConnected && r?.ok && typeof r.datos?.url === 'string') {
+        imagen.src = r.datos.url; imagen.hidden = false;
+      }
+    }).catch(() => {});
+    return tarjeta;
+  }
+  function descripcionHablada(salida) {
+    if (salida?.tipo === 'mensaje') return salida.mensaje;
+    if (salida?.tipo === 'cuenta_propietaria' && salida.cuenta) {
+      const c = salida.cuenta;
+      return `Tu nombre es ${c.nombre || 'no registrado'}. Universidad: ${c.universidad || 'no registrada'}. Campus: ${c.campus || 'no registrado'}. Perfil vendedor: ${c.estadoVendedor || 'sin información'}.`;
+    }
+    if (['estado_vendedor', 'vendedor_no_aprobado'].includes(salida?.tipo)) return {
+      APROBADO: 'Tu perfil vendedor está aprobado.', PENDIENTE: 'Tu solicitud de activación está pendiente de revisión.',
+      RECHAZADO: 'Tu última solicitud de activación fue rechazada.', NO_SOLICITADO: 'Todavía no has solicitado activar el perfil vendedor.',
+    }[salida.estado] ?? null;
+    if (['resultado_catalogo', 'publicaciones_propias'].includes(salida?.tipo)) {
+      const cantidad = salida.articulos.length;
+      return cantidad ? `Encontré ${cantidad} ${salida.tipo === 'resultado_catalogo' ? 'artículos en el catálogo' : 'publicaciones propias'}. Puedes abrir sus detalles en la conversación.`
+        : salida.tipo === 'resultado_catalogo' ? 'No encontré artículos que coincidan con la búsqueda.' : 'No encontré publicaciones propias sin retirar.';
+    }
+    if (salida?.tipo === 'resultado_titular') {
+      const cantidad = salida.datos.reservas.length;
+      return cantidad ? `Encontré ${cantidad} ${cantidad === 1 ? 'reserva propia' : 'reservas propias'}. Los estados se muestran en la conversación.` : 'No hay reservas propias registradas.';
+    }
+    if (salida?.tipo === 'navegacion') {
+      const destinos = { inicio: 'Inicio', explorar: 'Explorar', cuenta: 'Mi cuenta', publicaciones: 'Mis publicaciones',
+        reservas: 'Reservas', publicar: 'Publicar', activar_vendedor: 'Activar perfil vendedor', detalle: 'Detalle del artículo' };
+      return destinos[salida.destino] ? `Puedes abrir ${destinos[salida.destino]} desde el enlace mostrado.` : null;
+    }
+    if (salida?.tipo === 'borrador_revisable') {
+      const b = salida.datos.borrador;
+      return `Preparé un borrador de ${b.titulo}, por ${new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(b.precioCentimos / 100)}. Revisa el título, la descripción y los demás datos antes de usarlo. Todavía no se ha publicado.`;
+    }
+    return null;
+  }
+  function agregarControlLectura(item, valor, nueva) {
+    const descripcion = textoParaLectura(valor);
+    if (!descripcion || !item || leer.disabled) return;
+    const control = botonIcono('leer-respuesta', 'altavoz', 'Leer respuesta del asistente');
+    control.setAttribute('aria-pressed', 'false');
+    control.addEventListener('click', () => locucion && locucionBoton === control
+      ? detenerLectura(true) : leerTexto(descripcion, control));
+    item.append(control);
+    if (nueva && lecturaAutomatica) leerTexto(descripcion, control);
+  }
+  function renderizarSalida(salida, aplicarBorrador, { nueva = false } = {}) {
+    const anteriores = new Set(mensajes.children);
+    const correcta = renderizarSalidaInterna(salida, aplicarBorrador);
+    if (!correcta) return false;
+    const item = [...mensajes.children].find(hijo => !anteriores.has(hijo));
+    agregarControlLectura(item, descripcionHablada(salida), nueva);
+    return correcta;
+  }
+  function renderizarSalidaInterna(salida, aplicarBorrador) {
     if (!viva || !salida || typeof salida !== 'object') return false;
     if (salida.tipo === 'mensaje' && typeof salida.mensaje === 'string'
       && salida.mensaje.trim() && salida.mensaje.length <= 4000) {
-      agregarMensaje('informacion', salida.mensaje); return true;
+      agregarMensaje('informacion', salida.mensaje); guardarHistorial('asistente', salida.mensaje); return true;
+    }
+    if (salida.tipo === 'cuenta_propietaria' && salida.cuenta) {
+      const c = salida.cuenta;
+      const filas = [
+        `Nombre: ${c.nombre || 'No registrado'}`,
+        `Universidad: ${c.universidad || 'No registrada'}`,
+        `Campus: ${c.campus || 'No registrado'}`,
+        `Perfil vendedor: ${c.estadoVendedor}`,
+      ];
+      agregarMensaje('informacion', filas.join('\n')); return true;
+    }
+    if (salida.tipo === 'estado_vendedor' || salida.tipo === 'vendedor_no_aprobado') {
+      const textoEstado = { APROBADO: 'Tu perfil vendedor está aprobado.', PENDIENTE: 'Tu solicitud de activación está pendiente de revisión.',
+        RECHAZADO: 'Tu última solicitud de activación fue rechazada.', NO_SOLICITADO: 'Todavía no has solicitado activar el perfil vendedor.' }[salida.estado];
+      agregarMensaje('informacion', textoEstado || 'No se pudo comprobar el estado vendedor.');
+      if (salida.vendedorActivado === false || salida.estado !== 'APROBADO') {
+        const link = documento.createElement('a'); link.href = rutasAgente.activar_vendedor;
+        link.textContent = 'Ir a Activar vendedor';
+        const contenedor = nodo('div', 'mensaje-info'); contenedor.append(link); mensajes.append(contenedor);
+        registrarTemporal(contenedor, 'resultado');
+      }
+      return true;
+    }
+    if (salida.tipo === 'resultado_catalogo' && Array.isArray(salida.articulos) && salida.articulos.length <= 24) {
+      const contenedor = nodo('div', 'mensaje-info');
+      contenedor.append(nodo('p', 'contenido', salida.articulos.length
+        ? `Encontré ${salida.articulos.length} artículo${salida.articulos.length === 1 ? '' : 's'} en el catálogo.`
+        : 'No encontré artículos que coincidan con la búsqueda.'));
+      for (const articulo of salida.articulos) {
+        const tarjeta = presentarArticuloAgente(articulo);
+        if (!tarjeta) return false;
+        contenedor.append(tarjeta);
+      }
+      mensajes.append(contenedor); registrarTemporal(contenedor, 'resultado'); return true;
+    }
+    if (salida.tipo === 'publicaciones_propias' && Array.isArray(salida.articulos) && salida.articulos.length <= 24) {
+      const contenedor = nodo('div', 'mensaje-info');
+      contenedor.append(nodo('p', 'contenido', salida.articulos.length
+        ? `Encontré ${salida.articulos.length} publicación${salida.articulos.length === 1 ? '' : 'es'} propia${salida.articulos.length === 1 ? '' : 's'} sin retirar${salida.articulos.length === 24 ? ' en esta consulta; puede haber más' : ''}.`
+        : 'No encontré publicaciones propias sin retirar.'));
+      for (const articulo of salida.articulos) {
+        const tarjeta = presentarArticuloAgente(articulo, true);
+        if (!tarjeta) return false;
+        contenedor.append(tarjeta);
+      }
+      mensajes.append(contenedor); registrarTemporal(contenedor, 'resultado'); return true;
+    }
+    if (salida.tipo === 'navegacion') {
+      const href = salida.destino === 'detalle' && typeof salida.articuloId === 'string'
+        ? `/pages/marketplace/detalle.html?id=${encodeURIComponent(salida.articuloId)}`
+        : rutasAgente[salida.destino];
+      if (!href) return false;
+      const contenedor = nodo('div', 'mensaje-info');
+      const actual = ventana.location.pathname + ventana.location.search;
+      const enDestino = salida.destino === 'detalle' ? actual === href : ventana.location.pathname === href;
+      contenedor.append(nodo('p', 'contenido', enDestino
+        ? 'Ya estás en esta página de CampusLoop.' : 'Abriendo la página solicitada…'));
+      const enlace = documento.createElement('a'); enlace.href = href; enlace.textContent = 'Abrir página';
+      contenedor.append(enlace); mensajes.append(contenedor); registrarTemporal(contenedor, 'resultado');
+      if (!enDestino && !silenciarVisual) ventana.setTimeout(() => {
+        if (viva && contenedor.isConnected) ventana.location.assign(href);
+      }, 0);
+      return true;
     }
     if (salida.tipo === 'resultado_titular' && salida.datos?.destino === 'titular'
       && Array.isArray(salida.datos.reservas) && salida.datos.reservas.length <= 24
       && salida.datos.reservas.every((r, i) => Object.hasOwn(salida.datos.reservas, i)
         && r && typeof r.id === 'string' && /^[0-9a-f-]{36}$/i.test(r.id)
-        && ['pendiente', 'confirmada', 'cancelada', 'completada'].includes(r.estado))) {
-      const resumen = salida.datos.reservas.length
-        ? salida.datos.reservas.map(r => `Reserva ${r.id}: ${r.estado}`).join('\n')
-        : 'No hay reservas propias registradas.';
-      agregarMensaje('informacion', resumen); return true;
+        && (r.titulo === null || typeof r.titulo === 'string')
+        && (r.precioCentimos === null || Number.isSafeInteger(r.precioCentimos))
+        && ['pendiente', 'confirmada', 'cancelada', 'rechazada', 'expirada', 'completada'].includes(r.estado)
+        && ['comprador', 'vendedor'].includes(r.rol) && Number.isFinite(Date.parse(r.fecha))
+        && r.enlace === `/pages/reservas/reservas.html?reservaId=${r.id.toLowerCase()}`)) {
+      const contenedor = nodo('div', 'mensaje-info');
+      contenedor.append(nodo('p', 'contenido', salida.datos.reservas.length
+        ? `${salida.datos.reservas.length} ${salida.datos.reservas.length === 1 ? 'reserva propia' : 'reservas propias'} en esta consulta.`
+        : 'No hay reservas propias registradas.'));
+      const estados = { pendiente: 'Pendiente', confirmada: 'Confirmada', cancelada: 'Cancelada',
+        rechazada: 'Rechazada', expirada: 'Expirada', completada: 'Completada' };
+      for (const reserva of salida.datos.reservas) {
+        const tarjeta = nodo('article', 'resultado-reserva');
+        tarjeta.append(nodo('p', 'contenido', reserva.titulo || 'Artículo no disponible'));
+        if (reserva.precioCentimos !== null) tarjeta.append(nodo('p', 'contenido',
+          new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(reserva.precioCentimos / 100)));
+        tarjeta.append(nodo('p', 'aviso', `${estados[reserva.estado]} · Como ${reserva.rol}`));
+        tarjeta.append(nodo('p', 'aviso', new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' }).format(new Date(reserva.fecha))));
+        const enlace = documento.createElement('a'); enlace.href = reserva.enlace; enlace.textContent = 'Abrir reserva';
+        tarjeta.append(enlace); contenedor.append(tarjeta);
+      }
+      mensajes.append(contenedor); registrarTemporal(contenedor, 'resultado'); return true;
     }
     if (salida.tipo === 'borrador_revisable' && salida.datos?.tipo === 'borrador_publicacion'
       && salida.datos.requiereRevisionHumana === true) {
-      const { titulo, descripcion } = salida.datos.borrador ?? {};
-      if (typeof titulo !== 'string' || !titulo.trim() || Array.from(titulo).length > 100
-        || typeof descripcion !== 'string' || !descripcion.trim() || Array.from(descripcion).length > 1000) return false;
+      const borradorOriginal = salida.datos.borrador;
+      if (!borradorPublicacionValido(borradorOriginal)) return false;
+      const { titulo, descripcion } = borradorOriginal;
+      borradorConversacion = { ...borradorOriginal };
       const item = nodo('div', 'mensaje-info');
-      item.append(nodo('p', 'contenido', 'Borrador para revisión humana. No se ha publicado.'));
+      const importe = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(borradorOriginal.precioCentimos / 100);
+      item.append(nodo('p', 'contenido', `Borrador para revisión humana. No se ha publicado. ${borradorOriginal.categoriaNombre} · ${importe} · ${borradorOriginal.condicion} · ${borradorOriginal.campusNombre}.`));
       const tituloEditable = nodo('input', 'borrador-titulo'); tituloEditable.value = titulo;
       tituloEditable.maxLength = 100; tituloEditable.setAttribute('aria-label', 'Título del borrador');
       const descripcionEditable = nodo('textarea', 'borrador-descripcion'); descripcionEditable.value = descripcion;
@@ -258,7 +647,7 @@ export function montarAgente({ documento = globalThis.document,
       let activo = true, pendiente = false, usado = false;
       const alUsar = async () => {
         if (!viva || !activo || pendiente || usado || !item.isConnected || typeof aplicarBorrador !== 'function') return;
-        const borrador = { titulo: tituloEditable.value, descripcion: descripcionEditable.value };
+        const borrador = { ...borradorOriginal, titulo: tituloEditable.value, descripcion: descripcionEditable.value };
         if (!borrador.titulo.trim() || borrador.titulo.length > 100
           || !borrador.descripcion.trim() || borrador.descripcion.length > 1000) {
           informar('Revisa el título y la descripción del borrador.'); return;
@@ -270,18 +659,50 @@ export function montarAgente({ documento = globalThis.document,
           const aplicado = await aplicarBorrador(borrador, vigente);
           if (vigente()) {
             usado = aplicado === true;
+            if (usado) { borradorConversacion = null; notificarEstadoConversacion(); }
             informar(usado ? 'Borrador trasladado para revisión en Publicar.'
               : 'No se pudo trasladar el borrador. Conservamos tus cambios.');
           }
         } catch { if (vigente()) informar('No se pudo trasladar el borrador. Conservamos tus cambios.'); }
         finally { pendiente = false; if (activo) usar.disabled = usado; }
       };
+      const actualizarBorrador = () => {
+        if (!viva || !activo || !item.isConnected) return;
+        borradorConversacion = { ...borradorOriginal, titulo: tituloEditable.value, descripcion: descripcionEditable.value };
+        notificarEstadoConversacion();
+      };
+      tituloEditable.addEventListener('input', actualizarBorrador);
+      descripcionEditable.addEventListener('input', actualizarBorrador);
       usar.addEventListener('click', alUsar);
       item.append(tituloEditable, descripcionEditable, usar); mensajes.append(item);
-      registrarTemporal(item, 'borrador', () => { activo = false; usar.disabled = true; usar.removeEventListener('click', alUsar); });
+      registrarTemporal(item, 'borrador', () => {
+        activo = false; usar.disabled = true; usar.removeEventListener('click', alUsar);
+        tituloEditable.removeEventListener('input', actualizarBorrador);
+        descripcionEditable.removeEventListener('input', actualizarBorrador);
+        borradorConversacion = null; notificarEstadoConversacion();
+      });
+      notificarEstadoConversacion();
       return true;
     }
     return false;
+  }
+  function presentarSalida(salida, aplicarBorrador) {
+    const estructurada = salida?.tipo !== 'mensaje';
+    if (estructurada) silenciarVisual = true;
+    let correcta;
+    try { correcta = renderizarSalida(salida, aplicarBorrador, { nueva: true }); }
+    finally { silenciarVisual = false; }
+    if (correcta && estructurada) {
+      const tipo = salida.tipo;
+      const entrada = tipo === 'resultado_catalogo' || tipo === 'navegacion'
+        ? { tipo: 'publico', salida }
+        : tipo === 'borrador_revisable' ? { tipo: 'borrador' }
+          : { tipo: 'consulta', consulta: tipo === 'vendedor_no_aprobado' ? 'estado_vendedor' : tipo };
+      historialVisual.push(entrada);
+      if (historialVisual.length > MAX_MENSAJES) historialVisual.shift();
+      notificarEstadoConversacion();
+    }
+    return correcta;
   }
   function iniciarVoz() {
     if (!viva || !abierta || micro.disabled) return;
@@ -327,21 +748,12 @@ export function montarAgente({ documento = globalThis.document,
     }
   }
   function leerBienvenida() {
-    if (!viva || !abierta || leer.disabled) return;
-    detenerVoz(); detenerLectura();
-    try {
-      const nueva = new Locucion(BIENVENIDA); locucion = nueva; nueva.lang = 'es-PE';
-      const voz = sintesis.getVoices?.().find(v => /^es(?:-|$)/i.test(v.lang));
-      if (voz) nueva.voice = voz;
-      nueva.onend = () => { if (viva && locucion === nueva) { locucion = null; estadoLectura(false); informar('Lectura finalizada · integración pendiente'); } };
-      nueva.onerror = () => { if (viva && locucion === nueva) { detenerLectura(); informar('La lectura no está disponible. Puedes continuar con texto.'); } };
-      estadoLectura(true); informar('Leyendo bienvenida pública'); sintesis.speak(nueva);
-    } catch { detenerLectura(); informar('La lectura no está disponible. Puedes continuar con texto.'); }
+    leerTexto(BIENVENIDA, leer);
   }
   function borrarHistorial() {
     if (!viva) return;
     for (const accion of accionesCancelacion) { try { accion(); } catch { /* Sin datos de dependencias. */ } }
-    enviando = false; enviar.disabled = false; cancelarSolicitud.hidden = true;
+    enviando = false; envioActual = null; enviar.disabled = false; cancelarSolicitud.hidden = true;
     limpiarMemoria();
     detenerVoz(); detenerLectura(); limpiarTemporales(); mensajes.replaceChildren();
     agregarMensaje('informacion', BIENVENIDA, { bienvenida: true });
@@ -380,15 +792,17 @@ export function montarAgente({ documento = globalThis.document,
   function limpiarPorIdentidad() {
     if (!viva) return;
     for (const accion of accionesCancelacion) { try { accion(); } catch { /* Sin datos de dependencias. */ } }
-    recordar.checked = false;
+    recordar.checked = false; lecturaAutomatica = false; activarLectura.checked = false;
     borrarHistorial(); texto.value = ''; errorTexto(); ajustarTexto(); cerrar({ devolverFoco: abierta });
   }
   function limpiarSesionAgente() {
     if (!viva) return;
+    lecturaAutomatica = false; activarLectura.checked = false;
     detenerVoz(); detenerLectura(); limpiarTemporales(); limpiarMemoria();
     mensajes.replaceChildren(); agregarMensaje('informacion', BIENVENIDA, { bienvenida: true });
     texto.value = ''; errorTexto(); ajustarTexto();
-    enviando = false; enviar.disabled = false; cancelarSolicitud.hidden = true;
+    enviando = false; envioActual = null; enviar.disabled = false; cancelarSolicitud.hidden = true;
+    disponibilidad.textContent = 'Inicia sesión para utilizar el agente';
   }
   function notificarMemoria(accion) {
     for (const callback of accionesMemoria) {
@@ -418,19 +832,28 @@ export function montarAgente({ documento = globalThis.document,
   const control = {
     raiz, abrir: abrirPanel, cerrar, borrarHistorial,
     finalizarSolicitud, presentarSalida,
+    establecerDisponibilidad(mensaje) {
+      if (viva && ['Conectando', 'Disponible', 'Procesando', 'Servicio no disponible',
+        'Inicia sesión para utilizar el agente'].includes(mensaje)) {
+        disponibilidad.textContent = mensaje;
+        informar(mensaje);
+      }
+    },
     escucharEnvios(callback) {
       if (!viva || typeof callback !== 'function' || accionesEnvio.size) return () => {};
       accionesEnvio.add(callback);
       enviar.setAttribute('aria-label', 'Enviar mensaje al agente');
       etiqueta.textContent = 'Tu mensaje para el agente';
       mensajes.setAttribute('aria-label', 'Mensajes temporales del asistente');
-      informar('Integración offline de prueba disponible');
+      disponibilidad.textContent = 'Conectando';
+      informar('Conectando con el agente…');
       return () => {
         accionesEnvio.delete(callback);
         if (!accionesEnvio.size) {
-          enviar.setAttribute('aria-label', 'Enviar mensaje de prueba local');
-          etiqueta.textContent = 'Tu mensaje de prueba';
-          mensajes.setAttribute('aria-label', 'Mensajes de prueba del asistente');
+          enviar.setAttribute('aria-label', 'Enviar mensaje al asistente');
+          etiqueta.textContent = 'Tu mensaje para el asistente';
+          mensajes.setAttribute('aria-label', 'Conversación con el asistente');
+          disponibilidad.textContent = LISTA;
           informar(LISTA);
         }
       };
@@ -441,8 +864,14 @@ export function montarAgente({ documento = globalThis.document,
     },
     // Interfaz de memoria para D1.2: copia efímera, sin callbacks de guardado automático.
     // El futuro adaptador debe clasificar contexto permitido; no persistir este texto libre.
-    obtenerHistorial: () => historial.map(item => ({ ...item })),
-    presentarMemoria, limpiarMemoria, limpiarPorIdentidad, limpiarSesionAgente,
+    obtenerHistorial: () => historial.filter(item => item.confirmado).map(({ rol, texto }) => ({ rol, texto })),
+    obtenerEstadoConversacion,
+    restaurarEstadoConversacion,
+    escucharCambiosConversacion(callback) {
+      if (!viva || typeof callback !== 'function') return () => {};
+      accionesEstadoConversacion.add(callback); return () => accionesEstadoConversacion.delete(callback);
+    },
+    presentarMemoria, limpiarMemoria, limpiarPorIdentidad, limpiarSesionAgente, descartarBorrador,
     prepararConsentimientoMemoria({ disponible = false, marcado = false } = {}) {
       consentimiento.hidden = false; recordar.checked = marcado; recordar.disabled = !disponible;
       recordar.setAttribute('aria-label', 'Recordar solo contexto permitido en este navegador');
@@ -463,11 +892,11 @@ export function montarAgente({ documento = globalThis.document,
       if (!viva) return;
       const teniaFoco = raiz.contains(documento.activeElement);
       for (const accion of accionesCancelacion) { try { accion(); } catch { /* Sin datos de dependencias. */ } }
-      notificarMemoria('desmontar'); accionesMemoria.clear(); accionesEnvio.clear(); accionesCancelacion.clear(); limpiarMemoria();
+      notificarMemoria('desmontar'); accionesMemoria.clear(); accionesEstadoConversacion.clear(); accionesEnvio.clear(); accionesCancelacion.clear(); limpiarMemoria();
       cerrar({ devolverFoco: false }); viva = false;
       for (const limpiar of limpiezas) limpiar();
       limpiarTemporales(); diagnosticoVoz.eventos.length = 0; diagnosticoVoz.intentos = 0;
-      texto.value = ''; mensajes.replaceChildren(); raiz.remove();
+      envioActual = null; texto.value = ''; mensajes.replaceChildren(); raiz.remove();
       if (montajes.get(documento) === control) montajes.delete(documento);
       if (teniaFoco) documento.body.focus({ preventScroll: true });
     },
@@ -490,10 +919,15 @@ export function montarAgente({ documento = globalThis.document,
     if (enviando) return;
     if (reconocimiento) detenerVoz(true);
     else if (!locucion) informar(texto.value.trim()
-      ? accionesEnvio.size ? 'Escribiendo · revisa el mensaje antes de enviarlo' : 'Escribiendo · el mensaje será solo local'
-      : accionesEnvio.size ? 'Integración offline de prueba disponible' : LISTA);
+      ? 'Escribiendo · revisa el mensaje antes de enviarlo'
+      : disponibilidad.textContent);
   });
-  escuchar(micro, 'click', iniciarVoz); escuchar(leer, 'click', () => locucion ? detenerLectura(true) : leerBienvenida());
+  escuchar(micro, 'click', iniciarVoz);
+  escuchar(leer, 'click', () => locucion && locucionBoton === leer ? detenerLectura(true) : leerBienvenida());
+  escuchar(activarLectura, 'change', () => {
+    lecturaAutomatica = !!activarLectura.checked && !activarLectura.disabled;
+    if (!lecturaAutomatica) detenerLectura();
+  });
   escuchar(borrar, 'click', () => { borrarHistorial(); notificarMemoria('borrar'); });
   escuchar(recordar, 'change', () => notificarMemoria(recordar.checked ? 'consentir' : 'revocar'));
   escuchar(documento, 'visibilitychange', () => { if (documento.hidden) { detenerVoz(); detenerLectura(); } });

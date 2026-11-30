@@ -17,6 +17,14 @@
     ERROR: 'No se pudo consultar el estado. Conservas las funciones de comprador; puedes reintentar.',
     INTEGRACION: 'Integración pendiente: el servicio autorizado de perfiles aún no está conectado.',
   });
+  const erroresSolicitud = Object.freeze({
+    NO_AUTORIZADO: 'Tu sesión no permite enviar la solicitud. Inicia sesión de nuevo y vuelve a intentarlo.',
+    VALIDACION: 'El servicio rechazó los datos de la solicitud. Revisa las normas y vuelve a intentarlo.',
+    SOLICITUD_PENDIENTE: 'Ya tienes una solicitud pendiente. Consulta su estado antes de volver a enviarla.',
+    YA_ACTIVADO: 'Tu perfil vendedor ya está activo. Consulta su estado actualizado.',
+    CONFLICTO: 'La solicitud cambió mientras la enviabas. Consulta su estado antes de volver a intentarlo.',
+    LIMITE: 'Se alcanzó el límite de solicitudes. Espera antes de volver a intentarlo.',
+  });
 
   function respuestaValida(respuesta) {
     if (!respuesta || typeof respuesta !== 'object' || Array.isArray(respuesta)
@@ -80,13 +88,13 @@
         if (desmontado || peticion !== actual || actual.signal.aborted) return;
         if (!respuestaValida(r) || !r.ok || !ESTADOS.has(r.datos.estado)) { mostrar('ERROR', 'alert'); return; }
         const estabaIndeterminada = solicitudIndeterminada;
-        // NO_SOLICITADO no reconcilia una petición que pudo seguir procesándose
-        // tras el timeout. Se requiere un resultado autoritativo no ambiguo.
-        if (estabaIndeterminada && r.datos.estado !== 'NO_SOLICITADO') solicitudIndeterminada = false;
+        // El estado procede de la RPC autorizada. Si aún no hay solicitud,
+        // el siguiente envío reutiliza la misma clave de idempotencia.
+        if (estabaIndeterminada) solicitudIndeterminada = false;
         mostrar(r.datos.estado, r.datos.estado === 'RECHAZADO' ? 'alert' : 'status');
         if (estabaIndeterminada && r.datos.estado === 'NO_SOLICITADO') {
-          estado.textContent = 'El servicio aún no confirma el resultado de la solicitud anterior. No la vuelvas a enviar hasta reconciliarla.';
-          estado.setAttribute('role', 'alert');
+          estado.textContent = 'El servicio no registra una solicitud. Puedes volver a enviarla; se conservará la misma clave para evitar duplicados.';
+          estado.setAttribute('role', 'status');
         }
       } catch (error) {
         if (error?.name === 'TimeoutError') actual.abort();
@@ -117,9 +125,18 @@
         if (desmontado || peticion !== actual || actual.signal.aborted) return;
         // La solicitud nunca puede producir una aprobación automática.
         if (!respuestaValida(r) || !r.ok || r.datos.estado !== 'PENDIENTE') {
-          solicitudIndeterminada = true;
+          const codigo = respuestaValida(r) && !r.ok ? r.error.codigo : 'SERVIDOR';
+          if (codigo === 'PERFIL_INCOMPLETO') {
+            mostrar('NO_SOLICITADO', 'alert');
+            estado.textContent = 'Completa tu nombre y campus desde Mi cuenta antes de enviar la solicitud de vendedor.';
+            estado.setAttribute('role', 'alert');
+            return;
+          }
+          solicitudIndeterminada = ['RED', 'SERVIDOR'].includes(codigo);
           mostrar('ERROR', 'alert');
-          estado.textContent = 'No se pudo confirmar el resultado de la solicitud. Consulta el estado antes de volver a intentarlo.';
+          estado.textContent = solicitudIndeterminada
+            ? 'No se pudo confirmar el resultado. Consulta el estado antes de reintentar; el envío conserva su clave idempotente.'
+            : erroresSolicitud[codigo] || 'El servicio rechazó la solicitud. Consulta su estado y vuelve a intentarlo.';
           return;
         }
         mostrar('PENDIENTE');
@@ -136,7 +153,7 @@
         if (peticion === actual) {
           enCurso = false; peticion = null; tipoPeticion = null;
           boton?.removeAttribute('aria-busy');
-          if (boton) boton.disabled = solicitudIndeterminada || ['PENDIENTE', 'APROBADO'].includes(estado.dataset.estado);
+          if (boton) boton.disabled = solicitudIndeterminada || enCurso || ['PENDIENTE', 'APROBADO'].includes(estado.dataset.estado);
         }
       }
     }
@@ -179,7 +196,4 @@
   }
 
   global.CampusLoopVendedor = Object.freeze({ ESTADOS: Object.freeze([...ESTADOS]), etiquetas, respuestaValida, crearControladorVendedor });
-  if (global.document) global.document.addEventListener('DOMContentLoaded', () => {
-    global.campusLoopVendedor = crearControladorVendedor({ servicios: global.CampusLoopVendedorDependencias || {} });
-  }, { once: true });
 })(typeof window === 'undefined' ? globalThis : window);

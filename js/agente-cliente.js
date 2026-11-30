@@ -56,6 +56,31 @@ export function validarResultado(datos) {
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return false;
   if (datos.tipo === 'mensaje') return Object.keys(datos).sort().join(',') === 'mensaje,tipo'
     && typeof datos.mensaje === 'string' && datos.mensaje.trim().length > 0 && datos.mensaje.length <= 4000;
+  const estadosVendedor = ['APROBADO', 'PENDIENTE', 'RECHAZADO', 'NO_SOLICITADO'];
+  const articuloValido = a => objetoExacto(a, ['id', 'titulo', 'precioCentimos', 'moneda', 'estado'])
+    && UUID_VALIDO(a.id) && typeof a.titulo === 'string' && a.titulo.trim().length > 0 && a.titulo.length <= 100
+    && Number.isSafeInteger(a.precioCentimos) && a.precioCentimos > 0 && a.moneda === 'PEN'
+    && ['disponible', 'reservado', 'vendido'].includes(a.estado);
+  if (datos.tipo === 'resultado_catalogo' || datos.tipo === 'publicaciones_propias') {
+    const campo = datos.tipo === 'resultado_catalogo' ? 'articulos' : 'articulos';
+    return objetoExacto(datos, ['tipo', campo]) && Array.isArray(datos[campo]) && datos[campo].length <= 24
+      && datos[campo].every(articuloValido)
+      && new Set(datos[campo].map(a => a.id.toLowerCase())).size === datos[campo].length;
+  }
+  if (datos.tipo === 'cuenta_propietaria') {
+    const c = datos.cuenta;
+    return objetoExacto(datos, ['tipo', 'cuenta']) && objetoExacto(c, ['nombre', 'universidad', 'campus', 'estadoVendedor'])
+      && [c.nombre, c.universidad, c.campus].every(v => v === null || (typeof v === 'string' && v.length <= 150))
+      && estadosVendedor.includes(c.estadoVendedor);
+  }
+  if (datos.tipo === 'estado_vendedor' || datos.tipo === 'vendedor_no_aprobado') {
+    const claves = datos.tipo === 'estado_vendedor' ? ['estado', 'tipo', 'vendedorActivado'] : ['estado', 'tipo'];
+    return objetoExacto(datos, claves) && estadosVendedor.includes(datos.estado)
+      && (datos.tipo !== 'estado_vendedor' || datos.vendedorActivado === (datos.estado === 'APROBADO'));
+  }
+  if (datos.tipo === 'navegacion') return objetoExacto(datos, ['tipo', 'destino', 'articuloId'])
+    && ['inicio', 'explorar', 'cuenta', 'publicaciones', 'reservas', 'publicar', 'activar_vendedor', 'detalle'].includes(datos.destino)
+    && (datos.destino === 'detalle' ? UUID_VALIDO(datos.articuloId) : datos.articuloId === null);
   if (datos.tipo === 'resultado_titular') {
     const privado = datos.datos;
     if (Object.keys(datos).sort().join(',') !== 'datos,tipo' || !objetoExacto(privado, ['destino', 'reservas'])
@@ -63,8 +88,14 @@ export function validarResultado(datos) {
     const ids = new Set();
     return Array.from({ length: privado.reservas.length }, (_, i) => {
       const reserva = privado.reservas[i];
-      if (!Object.hasOwn(privado.reservas, i) || !objetoExacto(reserva, ['id', 'estado']) || !UUID_VALIDO(reserva.id)
-        || !['pendiente', 'confirmada', 'cancelada', 'completada'].includes(reserva.estado)) return false;
+      if (!Object.hasOwn(privado.reservas, i) || !objetoExacto(reserva,
+        ['id', 'titulo', 'precioCentimos', 'estado', 'rol', 'fecha', 'enlace']) || !UUID_VALIDO(reserva.id)
+        || (reserva.titulo !== null && (typeof reserva.titulo !== 'string' || !reserva.titulo.trim() || reserva.titulo.length > 100))
+        || (reserva.precioCentimos !== null && (!Number.isSafeInteger(reserva.precioCentimos) || reserva.precioCentimos < 0))
+        || !['pendiente', 'confirmada', 'cancelada', 'rechazada', 'expirada', 'completada'].includes(reserva.estado)
+        || !['comprador', 'vendedor'].includes(reserva.rol)
+        || typeof reserva.fecha !== 'string' || !Number.isFinite(Date.parse(reserva.fecha))
+        || reserva.enlace !== `/pages/reservas/reservas.html?reservaId=${reserva.id.toLowerCase()}`) return false;
       const id = reserva.id.toLowerCase(); if (ids.has(id)) return false; ids.add(id); return true;
     }).every(Boolean);
   }
@@ -72,9 +103,15 @@ export function validarResultado(datos) {
     const d = datos.datos;
     return Object.keys(datos).sort().join(',') === 'datos,tipo' && objetoExacto(d, ['tipo', 'borrador', 'requiereRevisionHumana'])
       && d.tipo === 'borrador_publicacion' && d.requiereRevisionHumana === true
-      && objetoExacto(d.borrador, ['titulo', 'descripcion'])
+      && objetoExacto(d.borrador, ['titulo', 'descripcion', 'categoriaId', 'categoriaNombre', 'precioCentimos',
+        'condicion', 'campusId', 'campusNombre'])
       && typeof d.borrador.titulo === 'string' && d.borrador.titulo.trim().length > 0 && Array.from(d.borrador.titulo).length <= 100
-      && typeof d.borrador.descripcion === 'string' && d.borrador.descripcion.trim().length > 0 && Array.from(d.borrador.descripcion).length <= 1000;
+      && typeof d.borrador.descripcion === 'string' && d.borrador.descripcion.trim().length > 0 && Array.from(d.borrador.descripcion).length <= 1000
+      && UUID_VALIDO(d.borrador.categoriaId) && UUID_VALIDO(d.borrador.campusId)
+      && typeof d.borrador.categoriaNombre === 'string' && d.borrador.categoriaNombre.trim().length > 0 && Array.from(d.borrador.categoriaNombre).length <= 150
+      && typeof d.borrador.campusNombre === 'string' && d.borrador.campusNombre.trim().length > 0 && Array.from(d.borrador.campusNombre).length <= 150
+      && Number.isSafeInteger(d.borrador.precioCentimos) && d.borrador.precioCentimos > 0
+      && ['nuevo', 'como_nuevo', 'buen_estado', 'usado'].includes(d.borrador.condicion);
   }
   return false;
 }
@@ -84,7 +121,7 @@ export function crearClienteAgente({ obtenerToken, fetchImpl = (...args) => glob
   let secuencia = 0; let activa = null;
   return Object.freeze({ async solicitar({ mensaje, contexto = [], solicitudId, signal } = {}) {
     if (typeof mensaje !== 'string' || !mensaje.trim() || Array.from(mensaje).length > 2000
-      || !Array.isArray(contexto) || contexto.length !== 0 || typeof obtenerToken !== 'function'
+      || !Array.isArray(contexto) || contexto.length > 8 || typeof obtenerToken !== 'function'
       || typeof fetchImpl !== 'function' || ruta !== RUTA || !Number.isSafeInteger(timeoutMs)
       || timeoutMs < 1 || timeoutMs > 30000) return fallo('VALIDACION');
     const idSolicitud = solicitudId ?? (globalThis.crypto?.randomUUID?.() ?? '');

@@ -1,4 +1,9 @@
 import { requerirAutenticacion, cerrarSesion, escucharCambiosAuth } from './auth.js';
+import { obtenerUsuarioActual } from './auth.js';
+import { consultarMiPerfil } from './perfiles.js';
+import { consultarCampusPorId, consultarUniversidades } from './directorios.js';
+import { consultarEstadoVendedor } from './operaciones-tb4.js';
+import { consultarMisReservas, consultarMisEvaluaciones, consultarReputacion } from './reservas.js';
 
 /* Elementos: IDs y atributos verificados contra cuenta.html */
 const IDS = Object.freeze({
@@ -35,8 +40,8 @@ const MENSAJES = Object.freeze({
   COMPROBACION_FALLIDA: 'No pudimos comprobar tu sesión. Inténtalo de nuevo.',
   CIERRE_FALLIDO: 'No pudimos cerrar la sesión. Inténtalo de nuevo.',
   CORREO_NO_DISPONIBLE: 'Correo no disponible',
-  NOMBRE_PENDIENTE: 'Perfil pendiente de integración',
-  UNIVERSIDAD_PENDIENTE: 'Universidad y campus pendientes de integración',
+  NOMBRE_PENDIENTE: 'Mi cuenta',
+  UNIVERSIDAD_PENDIENTE: 'Completa tu universidad y campus',
   VENDEDOR_PENDIENTE: 'Pendiente',
   DESCRIPCION: 'Mi cuenta muestra el correo de la sesión iniciada. El nombre, la universidad, el campus, el estado de vendedor, las métricas, la reputación y la actividad están pendientes de integración.',
 });
@@ -139,6 +144,7 @@ function neutralizarDemo(e) {
   e.universidad.textContent = MENSAJES.UNIVERSIDAD_PENDIENTE;
   e.vendedor.textContent = MENSAJES.VENDEDOR_PENDIENTE;
   e.descripcion.textContent = MENSAJES.DESCRIPCION;
+  e.pendiente.textContent = 'Consultando tu actividad…';
 }
 
 /* Funciones: montaje */
@@ -162,6 +168,8 @@ export function montarCuenta({
   function limpiarCorreo() {
     e.correo.textContent = '';
     alternar(e.correo, false);
+    const correoConfiguracion = documento.getElementById('cuenta-configuracion-correo');
+    if (correoConfiguracion) correoConfiguracion.value = '';
   }
 
   // Si el control enfocado se oculta, el foco pasa al contenido principal.
@@ -170,11 +178,13 @@ export function montarCuenta({
   }
 
   function mostrarCargando() {
+    resumenActual = null;
     estado.vista = 'cargando';
     estado.usuarioId = null;
     ocupado(true);
     conservarFoco(e.reintentar);
     limpiarCorreo();
+    neutralizarDemo(e);
     for (const zona of [e.zonaReintentar, e.acceso, e.zonaCerrar, e.pendiente]) alternar(zona, false);
     region.mostrar(MENSAJES.CARGANDO, 'info');
   }
@@ -185,21 +195,133 @@ export function montarCuenta({
     ocupado(false);
     e.correo.textContent = correo ?? MENSAJES.CORREO_NO_DISPONIBLE;
     alternar(e.correo, true);
+    const correoConfiguracion = documento.getElementById('cuenta-configuracion-correo');
+    if (correoConfiguracion) correoConfiguracion.value = correo ?? '';
     e.cerrar.disabled = false;
     for (const zona of [e.zonaReintentar, e.acceso]) alternar(zona, false);
     for (const zona of [e.zonaCerrar, e.pendiente]) alternar(zona, true);
     region.ocultar();
+    void cargarResumen(id, estado.turno).catch(() => {});
+  }
+
+  let resumenActual = null;
+  let seccionActual = 'resumen';
+  function pintarActividad() {
+    e.pendiente.replaceChildren();
+    const configuracion = documento.getElementById('cuenta-configuracion');
+    configuracion.hidden = seccionActual !== 'configuracion';
+    if (!resumenActual || seccionActual === 'configuracion') return;
+    const { id, reservas, evaluaciones, reputacion } = resumenActual;
+    const crear = (tag, texto, clase = '') => { const nodo = documento.createElement(tag); nodo.textContent = texto; nodo.className = clase; return nodo; };
+    const tarjeta = (titulo, texto) => { const nodo = crear('section', '', 'panel account-activity-card'); nodo.append(crear('h2', titulo), crear('p', texto)); e.pendiente.append(nodo); return nodo; };
+    const compras = reservas?.ok ? reservas.datos.filter(r => r.compradorId === id && r.estado === 'completada') : null;
+    if (seccionActual === 'resumen') {
+      const metricas = crear('div', '', 'activity-metrics');
+      const cantidad = reputacion?.ok ? reputacion.datos.comprador.cantidad + reputacion.datos.vendedor.cantidad : null;
+      const sufijo = reservas?.datos?.length === 50 ? '+' : '';
+      for (const [titulo, valor] of [['Compras completadas', compras && !sufijo ? compras.length : '—'],
+        ['Reservas activas', reservas?.ok && !sufijo ? reservas.datos.filter(r => ['pendiente', 'confirmada'].includes(r.estado)).length : '—'],
+        ['Calificaciones recibidas', cantidad ?? '—']]) {
+        const nodo = crear('article', '', 'panel'); nodo.append(crear('h2', titulo), crear('strong', String(valor))); metricas.append(nodo);
+      }
+      e.pendiente.append(metricas);
+      const vacio = reservas?.ok && !reservas.datos.length && cantidad === 0;
+      const t = tarjeta(vacio ? 'Empieza a construir tu actividad' : 'Tu actividad', vacio
+        ? 'Conecta con tu comunidad: encuentra artículos y coordina tu primer intercambio.'
+        : 'Consulta tus compras, reservas y calificaciones desde el menú.');
+      const enlace = crear('a', 'Explorar artículos', 'button button-primary'); enlace.href = '/pages/marketplace/explorar.html'; t.append(enlace);
+      if (!reservas?.ok || !reputacion?.ok) tarjeta('Actividad no disponible', 'No pudimos consultar parte de tu actividad. Recarga la página para reintentar.');
+      return;
+    }
+    if (seccionActual === 'compras') {
+      if (!compras) { tarjeta('Mis compras', 'No pudimos consultar tus compras.'); return; }
+      if (!compras.length) tarjeta('Mis compras', 'Todavía no tienes compras completadas.');
+      for (const r of compras) { const t = tarjeta('Intercambio completado', new Date(r.actualizadoEn).toLocaleDateString('es-PE')); const a = crear('a', 'Ver operación'); a.href = '/pages/reservas/reservas.html?reservaId=' + encodeURIComponent(r.id); t.append(a); }
+      return;
+    }
+    const titulo = seccionActual === 'recibidas' ? 'Calificaciones recibidas' : 'Calificaciones realizadas';
+    if (!evaluaciones?.ok) { tarjeta(titulo, 'No pudimos consultar tus calificaciones.'); return; }
+    const filas = evaluaciones.datos.filter(f => seccionActual === 'recibidas' ? f.destinatarioId === id : f.autorId === id);
+    if (!filas.length) tarjeta(titulo, 'Todavía no hay calificaciones.');
+    for (const fila of filas) {
+      const t = tarjeta('★'.repeat(fila.estrellas) + '☆'.repeat(5 - fila.estrellas), fila.comentario || 'Sin comentario');
+      t.append(crear('time', new Date(fila.creadaEn).toLocaleDateString('es-PE')));
+    }
+  }
+  const cambiarSeccion = evento => {
+    const boton = evento.target.closest('[data-cuenta-seccion]');
+    if (!boton) return;
+    seccionActual = boton.dataset.cuentaSeccion;
+    for (const item of documento.querySelectorAll('[data-cuenta-seccion]')) item.setAttribute('aria-pressed', String(item === boton));
+    pintarActividad();
+  };
+  documento.querySelector('.account-tabs')?.addEventListener('click', cambiarSeccion);
+  const editarPerfil = documento.getElementById('cuenta-editar-perfil');
+  const abrirEdicion = () => {
+    const configuracion = documento.querySelector('[data-cuenta-seccion="configuracion"]');
+    configuracion?.click();
+    documento.getElementById('cuenta-edicion-nombre')?.focus();
+  };
+  editarPerfil?.addEventListener('click', abrirEdicion);
+  async function cargarResumen(id, turno) {
+    const identificador = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+    const sesionId = identificador?.ok && identificador.datos?.id === id
+      ? identificador.datos?.sesionId : null;
+    if (!sesionId || estado.desmontado || turno !== estado.turno || estado.vista !== 'autenticado') return;
+    const [perfil, vendedor, reservas, evaluaciones, reputacion] = await Promise.all([
+      consultarMiPerfil(), consultarEstadoVendedor(), consultarMisReservas(), consultarMisEvaluaciones(), consultarReputacion(id),
+    ]);
+    const vigente = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+    if (estado.desmontado || turno !== estado.turno || estado.vista !== 'autenticado'
+      || !vigente?.ok || vigente.datos?.id !== id || vigente.datos?.sesionId !== sesionId) return;
+    if (perfil?.ok && perfil.datos?.id === id) {
+      const nombre = perfil.datos.nombreVisible;
+      const iniciales = (nombre || 'Estudiante').split(/\s+/).filter(Boolean).slice(0,2).map(p => p[0]).join('').toUpperCase();
+      e.avatar.textContent = iniciales;
+      const avatarCabecera = documento.querySelector('.home-account-link .avatar');
+      if (avatarCabecera) avatarCabecera.textContent = iniciales;
+      alternar(e.avatar, true);
+      if (typeof nombre === 'string' && nombre.trim()) e.nombre.textContent = nombre;
+      if (perfil.datos.campusId) {
+        const [campus, universidades] = await Promise.all([
+          consultarCampusPorId(perfil.datos.campusId), consultarUniversidades(),
+        ]);
+        const posterior = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+        if (estado.desmontado || turno !== estado.turno || estado.vista !== 'autenticado'
+          || !posterior?.ok || posterior.datos?.id !== id || posterior.datos?.sesionId !== sesionId) return;
+        const lugar = campus?.ok ? campus.datos?.[0] : null;
+        const universidad = universidades?.ok ? universidades.datos.find(item => item.id === lugar?.universidadId) : null;
+        if (lugar) e.universidad.textContent = [universidad?.nombre, lugar.nombre].filter(Boolean).join(' · ');
+      }
+      e.descripcion.textContent = 'Tu perfil y actividad en CampusLoop.';
+    }
+    if (vendedor?.ok && ['APROBADO', 'PENDIENTE', 'RECHAZADO', 'NO_SOLICITADO'].includes(vendedor.datos?.estado)) {
+      const accion = documento.querySelector('.account-seller a');
+      if (accion) { accion.textContent = vendedor.datos.estado === 'APROBADO' ? 'Publicar artículo' : vendedor.datos.estado === 'NO_SOLICITADO' ? 'Activar perfil vendedor' : 'Ver mi solicitud'; accion.href = vendedor.datos.estado === 'APROBADO' ? '/pages/marketplace/publicar.html' : '/pages/vendedor/activar-vendedor.html'; }
+      e.vendedor.textContent = ({ APROBADO: 'Aprobado', PENDIENTE: 'Pendiente',
+        RECHAZADO: 'Rechazado', NO_SOLICITADO: 'No solicitado' })[vendedor.datos.estado];
+    }
+    resumenActual = { id, reservas, evaluaciones, reputacion };
+    pintarActividad();
   }
 
   function mostrarSinSesion(texto, tono) {
+    resumenActual = null;
+    documento.getElementById('cuenta-configuracion').hidden = true;
     estado.vista = 'sin-sesion';
     estado.usuarioId = null;
     ocupado(false);
     conservarFoco(e.cerrar);
     limpiarCorreo();
+    neutralizarDemo(e);
+    const avatarCabecera = documento.querySelector('.home-account-link .avatar');
+    if (avatarCabecera) avatarCabecera.textContent = '';
     for (const zona of [e.zonaReintentar, e.zonaCerrar, e.pendiente]) alternar(zona, false);
     alternar(e.acceso, true);
     region.mostrar(texto, tono);
+  }
+  function navegarLanding() {
+    try { documento.defaultView?.location?.replace?.('/index.html'); } catch { /* La vista privada ya se ocultó. */ }
   }
 
   function mostrarError({ mensaje, reintentable }) {
@@ -207,6 +329,9 @@ export function montarCuenta({
     estado.usuarioId = null;
     ocupado(false);
     limpiarCorreo();
+    neutralizarDemo(e);
+    const avatarCabecera = documento.querySelector('.home-account-link .avatar');
+    if (avatarCabecera) avatarCabecera.textContent = '';
     for (const zona of [e.acceso, e.zonaCerrar, e.pendiente]) alternar(zona, false);
     alternar(e.zonaReintentar, reintentable);
     region.mostrar(mensaje, 'error');
@@ -261,6 +386,7 @@ export function montarCuenta({
     estado.authCambioDuranteCierre = false;
     estado.turno += 1; // Invalida comprobaciones en curso.
     limpiarCorreo();
+    neutralizarDemo(e);
     e.cerrar.disabled = true;
     ocupado(true);
     region.mostrar(MENSAJES.CERRANDO, 'info');
@@ -290,6 +416,7 @@ export function montarCuenta({
     if (estado.authCambioDuranteCierre) {
       await comprobar();
       if (estado.desmontado) return;
+      if (estado.vista === 'sin-sesion' && ['CERRADA', 'CERRADA_SIN_BORRADO'].includes(clasificacion.tipo)) navegarLanding();
       if (clasificacion.tipo === 'CERRADA_SIN_BORRADO') {
         region.mostrar('La sesión anterior se cerró, pero no se pudo confirmar el borrado de su contexto. Se verificó por separado la sesión actual.', 'aviso');
       } else if (clasificacion.tipo === 'FALLIDO' && estado.vista === 'autenticado') {
@@ -299,9 +426,11 @@ export function montarCuenta({
     }
     if (clasificacion.tipo === 'CERRADA') {
       mostrarSinSesion(MENSAJES.SESION_CERRADA, 'info');
+      navegarLanding();
     } else if (clasificacion.tipo === 'CERRADA_SIN_BORRADO') {
       // Se abandona el área autenticada y no se ofrece repetir el cierre.
       mostrarSinSesion(clasificacion.mensaje, 'aviso');
+      navegarLanding();
     } else {
       // Un error no prueba que la sesión anterior siga activa: reconciliar con Auth.
       await comprobar();
@@ -320,6 +449,7 @@ export function montarCuenta({
       estado.authCambioDuranteCierre = true;
       estado.turno += 1;
       limpiarCorreo();
+      neutralizarDemo(e);
       return;
     }
     const estadoAuth = notificacion?.estado;
@@ -327,6 +457,7 @@ export function montarCuenta({
       if (estado.vista === 'sin-sesion') return; // Conserva el aviso vigente.
       estado.turno += 1;
       mostrarSinSesion(MENSAJES.SESION_FINALIZADA, 'aviso');
+      if (notificacion?.evento === 'SIGNED_OUT') navegarLanding();
       return;
     }
     if (estadoAuth === 'AUTENTICADO' &&
@@ -338,6 +469,7 @@ export function montarCuenta({
 
   const alReintentar = () => { void comprobar(); };
   const alCerrar = () => { void cerrar(); };
+  const alActualizarPerfil = () => { void comprobar(); };
 
   const montaje = {
     comprobar,
@@ -346,8 +478,13 @@ export function montarCuenta({
       estado.desmontado = true;
       estado.turno += 1;
       limpiarCorreo();
+      neutralizarDemo(e);
       e.reintentar.removeEventListener('click', alReintentar);
       e.cerrar.removeEventListener('click', alCerrar);
+      documento.removeEventListener('campusloop:perfil-actualizado', alActualizarPerfil);
+      documento.querySelector('.account-tabs')?.removeEventListener('click', cambiarSeccion);
+      editarPerfil?.removeEventListener('click', abrirEdicion);
+      resumenActual = null;
       try { estado.cancelar?.(); } catch { /* La suscripción ya no entrega eventos. */ }
       estado.cancelar = null;
       region.ocultar(); // También cancela escrituras pendientes de la región.
@@ -359,6 +496,7 @@ export function montarCuenta({
   neutralizarDemo(e);
   e.reintentar.addEventListener('click', alReintentar);
   e.cerrar.addEventListener('click', alCerrar);
+  documento.addEventListener('campusloop:perfil-actualizado', alActualizarPerfil);
   montajes.set(e.raiz, montaje);
   try {
     const cancelar = servicios.escucharCambiosAuth(alCambiarAuth);

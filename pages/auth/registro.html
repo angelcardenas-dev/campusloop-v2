@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Crea tu cuenta de estudiante en CampusLoop, la comunidad universitaria para comprar y vender artículos en Lima.">
+  <title>Crear cuenta — CampusLoop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+<link rel="stylesheet" href="/css/agente.css"><script type="module" src="/js/agente-montaje.js"></script></head>
+<body class="auth-page">
+  <a class="skip-link" href="#contenido">Saltar al formulario</a>
+  <p id="auth-pending" class="visually-hidden">Las universidades y campus se cargan desde los directorios autorizados.</p>
+
+  <main id="contenido" class="auth-main page-width" tabindex="-1">
+    <div class="auth-layout">
+      <section class="auth-story" aria-labelledby="auth-story-title">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, inicio"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <p id="auth-story-title" class="auth-story-title">Compra y vende entre estudiantes universitarios</p>
+        <p class="auth-story-description">Una comunidad para encontrar oportunidades dentro de tu universidad.</p>
+        <img class="auth-story-photo" src="/assets/images/estudiantes-biblioteca.jpg" width="496" height="440" alt="Estudiantes reunidos en la biblioteca de su universidad.">
+      </section>
+
+      <section class="auth-card" aria-labelledby="registro-title">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, inicio"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <img class="auth-mobile-photo" src="/assets/images/estudiantes-biblioteca.jpg" width="310" height="136" alt="Estudiantes reunidos en la biblioteca de su universidad.">
+        <a class="auth-back" href="/index.html">← Volver al inicio</a>
+
+        <div class="auth-heading">
+          <h1 id="registro-title">Crear cuenta</h1>
+          <p>Únete a la comunidad universitaria de Lima.</p>
+        </div>
+
+        <form id="registro-form" class="auth-form" method="post" novalidate>
+          <div class="auth-field">
+            <label for="nombre">Nombre completo</label>
+            <input class="auth-control" id="nombre" name="nombre" type="text" autocomplete="name" required minlength="2" maxlength="100" aria-describedby="nombre-error" placeholder="Tu nombre completo">
+            <p id="nombre-error" class="auth-hint" hidden></p>
+          </div>
+
+          <div class="auth-field">
+            <label for="universidad">Universidad</label>
+            <select class="auth-control" id="universidad" name="universidad" required aria-describedby="universidad-error">
+              <option value="" selected disabled>Cargando universidades…</option>
+            </select>
+            <p id="universidad-error" class="auth-hint" hidden></p>
+          </div>
+
+          <div class="auth-field">
+            <label for="campus">Campus</label>
+            <select class="auth-control" id="campus" name="campus" required disabled aria-describedby="campus-hint campus-error">
+              <option value="" selected disabled>Primero selecciona una universidad</option>
+            </select>
+            <p id="campus-hint" class="visually-hidden">El campus se habilita después de seleccionar una universidad.</p>
+            <p id="campus-error" class="auth-hint" hidden></p>
+          </div>
+
+          <p id="registro-catalogo-status" role="status" aria-live="polite" aria-atomic="true">Cargando universidades…</p>
+          <button class="button button-outline" id="registro-catalogo-reintentar" type="button" hidden>Reintentar carga de catálogos y documentos</button>
+
+          <div id="registro-credenciales">
+            <div class="auth-field">
+              <label for="correo">Correo universitario</label>
+              <input class="auth-control" id="correo" name="correo" type="email" autocomplete="email" inputmode="email" spellcheck="false" required maxlength="254" aria-describedby="correo-error" placeholder="Tu correo institucional">
+              <p id="correo-error" class="auth-hint" hidden></p>
+            </div>
+
+            <div class="auth-field">
+              <label for="contrasena">Contraseña</label>
+              <div class="auth-password-field">
+                <input class="auth-control" id="contrasena" name="contrasena" type="password" autocomplete="new-password" required minlength="8" maxlength="128" aria-describedby="password-hint contrasena-error" placeholder="••••••••">
+                <button class="auth-password-toggle" type="button" data-password-toggle="contrasena" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+              </div>
+              <p id="password-hint" class="auth-hint">Mínimo 8 caracteres.</p>
+              <p id="contrasena-error" class="auth-hint" hidden></p>
+            </div>
+
+            <div class="auth-field">
+              <label for="confirmar-contrasena">Confirmar contraseña</label>
+              <div class="auth-password-field">
+                <input class="auth-control" id="confirmar-contrasena" name="confirmar-contrasena" type="password" autocomplete="new-password" required minlength="8" maxlength="128" aria-describedby="confirmar-contrasena-error" placeholder="••••••••">
+                <button class="auth-password-toggle" type="button" data-password-toggle="confirmar-contrasena" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+              </div>
+              <p id="confirmar-contrasena-error" class="auth-hint" hidden></p>
+            </div>
+          </div>
+
+          <p id="registro-documentos-status" role="status" aria-live="polite" aria-atomic="true">Consultando las versiones oficiales de los documentos…</p>
+          <p>Borradores para revisión, todavía no vigentes: <a href="/pages/legal/terminos.html">Términos propuestos</a> y <a href="/pages/legal/privacidad.html">Política de Privacidad propuesta</a>.</p>
+          <label class="auth-remember auth-terms" for="terminos"><input id="terminos" name="terminos" type="checkbox" required disabled aria-describedby="registro-documentos-status terminos-error"><span>Acepto los <a id="registro-enlace-terminos" hidden></a>.</span></label>
+          <p id="terminos-error" class="auth-hint" hidden></p>
+          <label class="auth-remember auth-terms" for="privacidad"><input id="privacidad" name="privacidad" type="checkbox" required disabled aria-describedby="registro-documentos-status privacidad-error"><span>Acepto la <a id="registro-enlace-privacidad" hidden></a>.</span></label>
+          <p id="privacidad-error" class="auth-hint" hidden></p>
+          <button class="button button-primary auth-submit" type="submit" disabled>Crear cuenta</button>
+          <div id="registro-mensaje" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+          <a class="auth-register" href="/pages/auth/login.html">¿Ya tienes una cuenta? Iniciar sesión</a>
+
+          <aside class="auth-info" aria-labelledby="student-account-title">
+            <h2 id="student-account-title">Una sola cuenta de estudiante</h2>
+            <p>Puedes comprar y reservar. Cuando quieras vender, activa tu perfil vendedor.</p>
+          </aside>
+        </form>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/js/acceso-ui.js"></script>
+</body>
+</html>

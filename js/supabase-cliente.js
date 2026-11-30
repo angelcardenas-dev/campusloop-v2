@@ -6,6 +6,62 @@ import { CONFIGURACION_PUBLICA, validarConfiguracionPublica } from './config-pub
 export const VERSION_SDK_SUPABASE = '2.119.0';
 export const URL_SDK_SUPABASE = 'https://esm.sh/@supabase/supabase-js@2.119.0?bundle&target=es2022';
 
+const CLAVE_ALCANCE_SESION = 'campusloop.auth.alcance.v1';
+let persistenciaSolicitada = null;
+
+export function configurarPersistenciaAuth(recordarme) {
+  persistenciaSolicitada = recordarme === true ? 'local' : 'sesion';
+}
+
+export function finalizarPersistenciaAuth(exito) {
+  try {
+    if (exito && persistenciaSolicitada === 'sesion') {
+      globalThis.sessionStorage?.setItem(CLAVE_ALCANCE_SESION, 'sesion');
+    } else if (exito && persistenciaSolicitada === 'local') {
+      globalThis.sessionStorage?.removeItem(CLAVE_ALCANCE_SESION);
+    }
+  } catch { /* No convertir una preferencia de almacenamiento en error de autenticación. */ }
+  persistenciaSolicitada = null;
+}
+
+function crearAlmacenamientoAuth(claveSesion) {
+  const almacenamiento = tipo => {
+    try { return globalThis[tipo] ?? null; } catch { return null; }
+  };
+  const modo = () => {
+    if (persistenciaSolicitada) return persistenciaSolicitada;
+    try {
+      return almacenamiento('sessionStorage')?.getItem(CLAVE_ALCANCE_SESION) === 'sesion' ? 'sesion' : 'local';
+    } catch { return 'local'; }
+  };
+  return {
+    getItem(clave) {
+      try { return almacenamiento(modo() === 'sesion' ? 'sessionStorage' : 'localStorage')?.getItem(clave) ?? null; }
+      catch { return null; }
+    },
+    setItem(clave, valor) {
+      const seleccionado = modo();
+      const principal = almacenamiento(seleccionado === 'sesion' ? 'sessionStorage' : 'localStorage');
+      const secundario = almacenamiento(seleccionado === 'sesion' ? 'localStorage' : 'sessionStorage');
+      if (!principal) throw new Error('El almacenamiento de sesión no está disponible.');
+      principal.setItem(clave, valor);
+      secundario?.removeItem(clave);
+      if (clave === claveSesion && seleccionado === 'sesion') {
+        almacenamiento('sessionStorage')?.setItem(CLAVE_ALCANCE_SESION, 'sesion');
+      } else if (clave === claveSesion) {
+        almacenamiento('sessionStorage')?.removeItem(CLAVE_ALCANCE_SESION);
+      }
+    },
+    removeItem(clave) {
+      try { almacenamiento('localStorage')?.removeItem(clave); } catch { /* El navegador puede bloquear el almacenamiento local. */ }
+      try { almacenamiento('sessionStorage')?.removeItem(clave); } catch { /* Se intenta limpiar ambos alcances. */ }
+      if (clave === claveSesion) {
+        try { almacenamiento('sessionStorage')?.removeItem(CLAVE_ALCANCE_SESION); } catch { /* La sesión Auth sigue controlada por el SDK. */ }
+      }
+    },
+  };
+}
+
 /* Funciones */
 async function cargarSdkOficial() {
   return import(URL_SDK_SUPABASE);
@@ -42,11 +98,14 @@ export function crearProveedorCliente({
               error: { codigo: 'CONFIGURACION', mensaje: 'No se pudo inicializar el cliente de Supabase.' },
             };
           }
+          const storageKey = `sb-${new URL(validacion.datos.supabaseUrl).hostname.split('.')[0]}-auth-token`;
           const cliente = sdk.createClient(
             validacion.datos.supabaseUrl,
             validacion.datos.supabasePublishableKey,
             { auth: {
               persistSession: true,
+              storageKey,
+              storage: crearAlmacenamientoAuth(storageKey),
               autoRefreshToken: true,
               detectSessionInUrl: true,
               flowType: 'pkce',

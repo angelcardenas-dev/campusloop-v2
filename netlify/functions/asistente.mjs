@@ -2,6 +2,8 @@
 export const config = { path: '/api/asistente' };
 const URL_NVIDIA = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+import { crearVerificadorAuth } from './lib/agente-auth.mjs';
+import { consultarVendedorAutorizado, reservarCuotaIa } from './lib/agente-servicios.mjs';
 const ERRORES = Object.freeze({
   VALIDACION: [400, 'Revisa los datos del artículo.'],
   CONTEXTO_INSUFICIENTE: [400, 'Añade el nombre y características concretas del artículo.'],
@@ -222,6 +224,7 @@ export function crearHandlerAsistente({
         upstream = await fetchImpl(URL_NVIDIA, { method: 'POST', redirect: 'error',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${entorno.NVIDIA_API_KEY}` },
           body: JSON.stringify({ model: entorno.NVIDIA_MODEL, messages: mensajesProveedor(articulo),
+            chat_template_kwargs: { enable_thinking: false },
             max_tokens: 512, temperature: 0.2, stream: false }), signal: controlador.signal });
       } catch { throw new Fallo('SERVIDOR'); }
       comprobarAbortado(controlador.signal);
@@ -248,5 +251,14 @@ export function crearHandlerAsistente({
   };
 }
 
-// Incluso IA_HABILITADA=true devuelve 503 mientras falten los adaptadores reales.
-export default crearHandlerAsistente();
+const verificarUsuarioServidor = crearVerificadorAuth();
+export default crearHandlerAsistente({
+  verificarUsuario: verificarUsuarioServidor,
+  verificarVendedor: async ({ usuarioId, token, signal }) => {
+    const estado = await consultarVendedorAutorizado({ actor: usuarioId, token, signal });
+    return estado ? estado.vendedorActivado : null;
+  },
+  reservarCuota: ({ usuarioId, solicitudId, token, signal }) => reservarCuotaIa({
+    actor: usuarioId, solicitudId, token, signal, operacion: 'ASISTENTE',
+  }),
+});

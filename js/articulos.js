@@ -59,9 +59,11 @@ function consultaRest(origen, filtros) {
   });
   const busqueda = filtros.busqueda.trim();
   if (busqueda) {
-    // imatch usa una expresión regular de PostgreSQL. Escapar primero su sintaxis
-    // y luego las comillas y barras del literal dentro del grupo or de PostgREST.
-    const literal = busqueda.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // imatch usa expresiones regulares. Construir solo clases de vocales conocidas
+    // y escapar el resto de cada carácter conserva la búsqueda literal y admite tildes.
+    const vocales = { a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]' };
+    const literal = [...busqueda.normalize('NFC')].map(caracter => vocales[caracter.toLowerCase()]
+      ?? caracter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
     const valor = '"' + literal.replace(/["\\]/g, '\\$&') + '"';
     parametros.set('or', `(titulo.imatch.${valor},descripcion.imatch.${valor})`);
   }
@@ -159,13 +161,15 @@ function errorSesion(error) {
 }
 
 export async function consultarCatalogo(filtros, opciones = {}) {
-  const { signal } = opciones;
+  const { signal, fetchImpl = (...args) => globalThis.fetch(...args) } = opciones;
   signal?.throwIfAborted();
   if (!filtrosValidos(filtros)) return fallo('VALIDACION', 'Revisa los filtros del catálogo.');
 
-  const configuracion = validarConfiguracionPublica();
+  const configuracion = validarConfiguracionPublica(opciones.configuracion);
   if (!configuracion.ok) return configuracion;
   const { supabaseUrl, supabasePublishableKey } = configuracion.datos;
+  let token = opciones.token;
+  if (token === undefined) {
   const cliente = await obtenerClienteSupabase();
   signal?.throwIfAborted();
   if (!cliente.ok) return cliente;
@@ -180,12 +184,16 @@ export async function consultarCatalogo(filtros, opciones = {}) {
     return errorSesion(error);
   }
   signal?.throwIfAborted();
-  const token = sesion?.data?.session?.access_token;
+  token = sesion?.data?.session?.access_token;
   if (sesion?.error || typeof token !== 'string' || !token.trim()) return errorSesion(sesion?.error);
+  } else if (typeof token !== 'string' || !token.trim() || token.length > 8192) {
+    return fallo('NO_AUTORIZADO', 'Se requiere una sesión válida para consultar el catálogo.');
+  }
+  if (typeof fetchImpl !== 'function') return fallo('CONFIGURACION', 'El servicio de catálogo no está disponible.');
 
   let respuesta;
   try {
-    respuesta = await fetch(consultaRest(supabaseUrl, filtros), {
+    respuesta = await fetchImpl(consultaRest(supabaseUrl, filtros), {
       method: 'GET',
       headers: { Accept: 'application/json', apikey: supabasePublishableKey, Authorization: `Bearer ${token}` },
       redirect: 'error',
@@ -227,4 +235,93 @@ export async function consultarCatalogo(filtros, opciones = {}) {
     articulos.push(resultado.datos);
   }
   return exito(articulos);
+}
+
+// Adaptador de servidor: reutiliza filtros, consulta y normalización del catálogo,
+// usando el JWT ya verificado del usuario sin crear otro cliente Auth.
+export function consultarCatalogoConToken(filtros, opciones = {}) {
+  if (typeof opciones.token !== 'string') return Promise.resolve(fallo('NO_AUTORIZADO', 'Se requiere una sesión válida para consultar el catálogo.'));
+  return consultarCatalogo(filtros, opciones);
+}
+
+async function consultarArticulosRest(url, signal, limite) {
+  signal?.throwIfAborted();
+  const configuracion = validarConfiguracionPublica();
+  if (!configuracion.ok) return configuracion;
+  const cliente = await obtenerClienteSupabase();
+  signal?.throwIfAborted();
+  if (!cliente.ok) return cliente;
+
+  let sesion;
+  try { sesion = await cliente.datos.auth.getSession(); }
+  catch (error) { signal?.throwIfAborted(); return errorSesion(error); }
+  signal?.throwIfAborted();
+  const token = sesion?.data?.session?.access_token;
+  if (sesion?.error || typeof token !== 'string' || !token.trim()) return errorSesion(sesion?.error);
+
+  let respuesta;
+  try {
+    respuesta = await fetch(url, { method: 'GET', headers: { Accept: 'application/json',
+      apikey: configuracion.datos.supabasePublishableKey, Authorization: `Bearer ${token}` },
+      redirect: 'error', signal });
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error?.name === 'AbortError') throw error;
+    return fallo('RED', 'No se pudo conectar al catálogo.');
+  }
+  signal?.throwIfAborted();
+  if (!respuesta || typeof respuesta.ok !== 'boolean' || (respuesta.ok && typeof respuesta.json !== 'function')) {
+    return fallo('RESPUESTA_INVALIDA', 'El catálogo devolvió una respuesta inesperada.');
+  }
+  if (!respuesta.ok) return errorHttp(respuesta.status);
+  let filas;
+  try { filas = await respuesta.json(); }
+  catch (error) {
+    signal?.throwIfAborted();
+    if (error?.name === 'AbortError') throw error;
+    return error instanceof TypeError ? fallo('RED', 'No se pudo leer la respuesta del catálogo.')
+      : fallo('RESPUESTA_INVALIDA', 'El catálogo devolvió JSON inválido.');
+  }
+  signal?.throwIfAborted();
+  if (!Array.isArray(filas) || filas.length > limite) return fallo('RESPUESTA_INVALIDA', 'El catálogo devolvió una respuesta inesperada.');
+  const articulos = [];
+  const ids = new Set();
+  for (const fila of filas) {
+    const resultado = normalizarArticulo(fila, configuracion.datos.supabaseUrl);
+    if (!resultado.ok) return resultado;
+    const id = resultado.datos.id.toLowerCase();
+    if (ids.has(id)) return fallo('RESPUESTA_INVALIDA', 'El catálogo devolvió artículos repetidos.');
+    ids.add(id); articulos.push(resultado.datos);
+  }
+  return exito(articulos);
+}
+
+function consultaArticulosPuntual(parametros) {
+  const configuracion = validarConfiguracionPublica();
+  if (!configuracion.ok) return configuracion;
+  const url = new URL('/rest/v1/articulos', configuracion.datos.supabaseUrl);
+  url.search = new URLSearchParams(parametros).toString();
+  return url;
+}
+
+export async function consultarArticuloPorId(id, { signal } = {}) {
+  signal?.throwIfAborted();
+  if (!esId(id)) return fallo('VALIDACION', 'El identificador del artículo no es válido.');
+  const url = consultaArticulosPuntual({ select: COLUMNAS.join(','), id: `eq.${id.toLowerCase()}`,
+    eliminado_en: 'is.null', limit: '1' });
+  if (!(url instanceof URL)) return url;
+  const resultado = await consultarArticulosRest(url, signal, 1);
+  if (!resultado.ok) return resultado;
+  return resultado.datos.length ? exito(resultado.datos[0])
+    : fallo('NO_ENCONTRADO', 'No encontramos un artículo visible.');
+}
+
+export async function consultarArticulosVendedor(vendedorId, { signal } = {}) {
+  signal?.throwIfAborted();
+  if (!esId(vendedorId)) return fallo('VALIDACION', 'El identificador del vendedor no es válido.');
+  const url = consultaArticulosPuntual({ select: COLUMNAS.join(','), vendedor_id: `eq.${vendedorId.toLowerCase()}`,
+    estado: 'in.(disponible,reservado)', eliminado_en: 'is.null', order: ORDENES.recientes,
+    limit: String(LIMITE_INICIAL) });
+  if (!(url instanceof URL)) return url;
+  return consultarArticulosRest(url, signal, LIMITE_INICIAL);
 }

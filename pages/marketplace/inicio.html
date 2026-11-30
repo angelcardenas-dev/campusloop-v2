@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Inicio de CampusLoop: actividad real y publicaciones de la comunidad.">
+  <title>Inicio — CampusLoop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+  <script type="module" src="/js/agente-montaje.js"></script>
+  <script type="module" src="/js/landing.js"></script>
+</head>
+<body class="home-page auth-route-pending" data-inicio>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <div class="home-header-band">
+    <header class="home-header home-screen-header page-width">
+      <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+      <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+        <a href="/pages/marketplace/inicio.html" aria-current="page">Inicio</a>
+        <a href="/pages/marketplace/explorar.html">Explorar</a>
+        <a href="/pages/marketplace/publicar.html">Publicar</a>
+        <a href="/pages/reservas/reservas.html">Reservas</a>
+      </nav>
+      <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+      <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+        <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+        <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+        <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+      </form>
+  <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+    </header>
+  </div>
+  <div class="home-viewport home-scroll" role="region" aria-label="Contenido de Inicio" tabindex="0">
+    <main id="contenido" class="home-main page-width" tabindex="-1">
+      <section class="home-welcome panel" aria-labelledby="home-title">
+        <h1 id="home-title">Hola</h1>
+        <p>Explora publicaciones reales de tu comunidad y revisa tu actividad.</p>
+        
+        <div class="home-welcome-actions">
+          <a class="button button-primary" href="/pages/marketplace/explorar.html">Explorar artículos</a>
+          <a class="button button-outline" href="/pages/vendedor/activar-vendedor.html">Activar perfil vendedor</a>
+        </div>
+      </section>
+      <section class="activity-metrics"><article class="panel"><h2>Reservas activas</h2><strong id="home-active">—</strong></article><article class="panel"><h2>Mensajes nuevos</h2><strong id="home-unread">—</strong></article><article class="panel"><h2>Compras completadas</h2><strong id="home-completed">—</strong></article></section><section class="home-activity panel" aria-labelledby="home-activity-title">
+        <h2 class="home-section-title" id="home-activity-title">Actividad reciente</h2>
+        <p id="home-reservations-status" role="status" aria-live="polite">Consultando tu actividad…</p>
+        <a class="button button-outline" href="/pages/reservas/reservas.html">Ver reservas</a>
+      </section>
+      <section class="home-recommendations" aria-labelledby="home-recommendations-title">
+        <h2 class="home-section-title" id="home-recommendations-title">Publicaciones recientes</h2>
+        <div class="alert home-catalog-notice" id="home-catalog-notice">
+          <p id="home-catalog-status" role="status" aria-live="polite" aria-atomic="true">Consultando el catálogo…</p>
+          <button class="button button-outline" id="home-retry" type="button" hidden>Reintentar</button>
+        </div>
+        <noscript>Activa JavaScript para consultar publicaciones reales.</noscript>
+        <div id="home-catalog-results" aria-busy="false" aria-describedby="home-catalog-count">
+          <p class="visually-hidden" id="home-catalog-count"></p>
+          <div class="home-products" id="home-live-products" hidden></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <nav class="home-bottom home-screen-bottom" aria-label="Navegación móvil">
+    <a href="/pages/marketplace/inicio.html" aria-current="page"><img src="/assets/icons/campus.svg" width="24" height="24" alt=""><span>Inicio</span></a>
+    <a href="/pages/marketplace/explorar.html"><img src="/assets/icons/explorar.svg" width="24" height="24" alt=""><span>Explorar</span></a>
+    <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt=""><span>Publicar</span></a>
+    <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt=""><span>Reservas</span></a>
+  </nav>
+  <script type="module" src="/js/notificaciones-ui.js"></script>
+</body>
+</html>

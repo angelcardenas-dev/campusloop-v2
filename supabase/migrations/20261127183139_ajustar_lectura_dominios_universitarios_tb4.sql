@@ -1,0 +1,1 @@
+ALTER POLICY dominios_universitarios_consulta_activos ON public.dominios_universitarios USING (activo AND EXISTS (SELECT 1 FROM public.universidades u WHERE u.id = dominios_universitarios.universidad_id));

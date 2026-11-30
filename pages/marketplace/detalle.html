@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Consulta los detalles de publicaciones reales de CampusLoop.">
+  <title>Detalle del artículo — CampusLoop</title>
+  <link rel="icon" href="/assets/icons/campus-32.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+  <script type="module" src="/js/detalle-articulo.js"></script>
+  <script type="module" src="/js/agente-montaje.js"></script>
+</head>
+<body class="detail-page auth-route-pending">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <div class="home-header-band">
+      <header class="home-header home-screen-header page-width">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+          <a href="/pages/marketplace/inicio.html">Inicio</a>
+          <a href="/pages/marketplace/explorar.html" aria-current="page">Explorar</a>
+          <a href="/pages/marketplace/publicar.html">Publicar</a>
+          <a href="/pages/reservas/reservas.html">Reservas</a>
+        </nav>
+        <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+        <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+          <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+          <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+          <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+        </form>
+    <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+      </header>
+    </div>
+  <div class="detail-viewport" role="region" aria-label="Detalle del artículo" tabindex="0">
+    <main id="contenido" class="detail-main page-width" tabindex="-1">
+      <nav class="detail-breadcrumb" aria-label="Ruta del artículo"><a href="/pages/marketplace/explorar.html">Explorar</a></nav>
+      <p id="detail-status" class="alert" role="status" aria-live="polite" aria-atomic="true">Cargando artículo…</p>
+      <div id="detail-error" class="alert" role="alert" hidden></div>
+      <button id="detail-retry" class="button button-outline" type="button" hidden>Reintentar</button>
+      <div id="detail-product" class="detail-product" hidden>
+        <section class="detail-gallery" aria-label="Fotografía del artículo">
+          <img id="detail-photo" class="detail-photo" alt="" hidden>
+          <p id="detail-photo-empty" class="explore-photo-empty">Fotografía no disponible</p>
+        </section>
+        <article class="detail-info" aria-labelledby="detail-title">
+          <h1 id="detail-title"></h1>
+          <p id="detail-category" class="detail-small"></p>
+          <p id="detail-price" class="detail-price"></p>
+          <span id="detail-state" class="status"></span>
+          <p id="detail-condition" class="detail-condition"></p>
+          <p class="detail-small"><span id="detail-campus"></span><br>Publicado el <time id="detail-date"></time></p>
+          <h2 class="detail-section-title">Descripción</h2>
+          <p id="detail-description" class="detail-description"></p>
+          <button id="detail-reserve" class="button button-primary detail-action" type="button" disabled>Reservar artículo</button>
+          <button id="detail-contact" class="button button-outline detail-action" type="button" disabled>Contactar vendedor</button>
+          <p id="detail-action-status" class="alert" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+          <aside class="alert detail-safety"><h2 class="alert-title">Coordina de forma segura</h2><p>Reservar registra tu interés; no completa una compra. El pago se acuerda fuera de CampusLoop.</p></aside>
+        </article>
+        <aside class="panel detail-seller" aria-labelledby="detail-seller-name">
+          <span class="detail-seller-avatar avatar-initials" id="detail-seller-avatar" aria-hidden="true" hidden></span>
+          <a id="detail-seller-link"><h2 id="detail-seller-name" class="detail-section-title">Vendedor</h2></a>
+          <span id="detail-seller-state" class="status" hidden></span>
+          <p id="detail-seller-campus" class="detail-small"></p>
+          <p id="detail-rating" class="detail-rating"></p>
+          <a id="detail-seller-profile" class="button button-outline detail-action">Ver perfil</a>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <nav class="home-bottom detail-bottom" aria-label="Navegación móvil">
+    <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt="">Inicio</a>
+    <a href="/pages/marketplace/explorar.html" aria-current="location"><img src="/assets/icons/explorar.svg" width="24" height="24" alt="">Explorar</a>
+    <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt="">Publicar</a>
+    <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt="">Reservas</a>
+  </nav>
+<script type="module" src="/js/notificaciones-ui.js"></script></body>
+</html>
