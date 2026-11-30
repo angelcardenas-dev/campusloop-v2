@@ -1,5 +1,6 @@
 import { obtenerClienteSupabase } from './supabase-cliente.js';
 import { validarConfiguracionPublica } from './config-publica.js';
+import { obtenerUsuarioActual, escucharCambiosAuth, escucharCierreSesionLocal } from './auth.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ERRORES = {
@@ -11,7 +12,9 @@ const ERRORES = {
   YA_ACTIVADO: 'La capacidad de vendedor ya está activa.',
   SOLICITUD_PENDIENTE: 'Ya existe una solicitud pendiente.',
   RED: 'No pudimos conectar con el servicio.',
+  CANCELADA: 'La solicitud fue cancelada.',
   LIMITE: 'Espera antes de volver a intentarlo.',
+  RESPUESTA_INVALIDA: 'El servicio de fotografías devolvió una respuesta inválida.',
   SERVIDOR: 'No pudimos completar la operación.',
 };
 const exito = datos => ({ ok: true, datos, error: null });
@@ -122,31 +125,49 @@ export async function editarMiArticulo({ id, versionEsperada, titulo, descripcio
     p_descripcion: descripcion, p_categoria_id: categoriaId, p_condicion: condicion, p_precio_centimos: precioCentimos,
   }, actorEsperado);
 }
-export function retirarMiArticulo({ id, versionEsperada } = {}, { actorEsperado } = {}) {
-  return escribirRPC('editar_o_retirar_mi_articulo', { p_id: id, p_version: versionEsperada, p_retirar: true }, actorEsperado);
+export async function retirarMiArticulo({ id, versionEsperada } = {}, { actorEsperado } = {}) {
+  const resultado = await escribirRPC('editar_o_retirar_mi_articulo', { p_id: id, p_version: versionEsperada, p_retirar: true }, actorEsperado);
+  if (resultado?.ok) invalidarFotoPrivada(id);
+  return resultado;
 }
 
 async function consultarServidorFotos(datos, signal) {
-  if (signal?.aborted) return fallo('RED');
+  if (signal?.aborted) return fallo('CANCELADA');
   try {
     const sdk = await obtenerClienteSupabase();
     if (!sdk.ok) return sdk;
     const sesion = await sdk.datos.auth.getSession();
-    if (signal?.aborted) return fallo('RED');
+    if (signal?.aborted) return fallo('CANCELADA');
     const token = sesion.data?.session?.access_token;
     const actor = sesion.data?.session?.user?.id;
     if (sesion.error || !idValido(actor) || typeof token !== 'string' || !token) return fallo('NO_AUTORIZADO');
     if (datos.actorEsperado && datos.actorEsperado !== actor) return fallo('NO_AUTORIZADO');
+    if (datos.identidadEsperada) {
+      const claimsR = await sdk.datos.auth.getClaims();
+      const claims = claimsR?.data?.claims;
+      if (claimsR?.error || claims?.sub !== datos.identidadEsperada.id
+        || claims?.session_id !== datos.identidadEsperada.sesionId || claims?.is_anonymous !== false) return fallo('NO_AUTORIZADO');
+    }
+    if (signal?.aborted) return fallo('CANCELADA');
     const r = await fetch('/.netlify/functions/fotos-tb4', { method: 'POST', redirect: 'error', signal,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ ...datos, actorEsperado: actor }),
+      body: JSON.stringify({ accion: datos.accion, articuloId: datos.articuloId, ruta: datos.ruta, actorEsperado: actor }),
     });
-    const resultado = await r.json();
+    let resultado;
+    try { resultado = await r.json(); }
+    catch { return fallo('RESPUESTA_INVALIDA'); }
     if (signal?.aborted) return fallo('RED');
-    if (!r.ok || resultado?.ok !== true) return errorOperacion(resultado?.error, r.status);
+    if (datos.identidadEsperada) {
+      const vigente = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+      if (!vigente?.ok || vigente.datos?.id !== datos.identidadEsperada.id
+        || vigente.datos?.sesionId !== datos.identidadEsperada.sesionId) return fallo('NO_AUTORIZADO');
+    }
+    if (!resultado || typeof resultado.ok !== 'boolean' || !('datos' in resultado)
+      || !('error' in resultado)) return fallo('RESPUESTA_INVALIDA');
+    if (!r.ok || resultado.ok !== true) return errorOperacion(resultado.error, r.status);
     return exito(resultado.datos);
   } catch (error) {
-    return signal?.aborted ? fallo('RED') : errorOperacion(error);
+    return signal?.aborted ? fallo('CANCELADA') : errorOperacion(error);
   }
 }
 
@@ -156,28 +177,171 @@ export async function verificarMiFoto({ ruta, actorEsperado } = {}, { signal } =
   return consultarServidorFotos({ accion: 'verificar', ruta, actorEsperado }, signal);
 }
 
-export function reemplazarMiFoto({ id, versionEsperada, claveIdempotencia, ruta } = {}, { actorEsperado } = {}) {
-  return escribirRPC('reemplazar_mi_foto', {
-    p_id: id, p_version: versionEsperada, p_clave: claveIdempotencia, p_ruta: ruta,
-  }, actorEsperado);
+export async function consultarDisponibilidadFotos({ signal } = {}) {
+  const r = await consultarServidorFotos({ accion: 'estado' }, signal);
+  if (!r?.ok) return r;
+  return typeof r.datos?.habilitadas === 'boolean' ? r : fallo('RESPUESTA_INVALIDA');
 }
 
-export async function resolverFotoPrivada(id, { signal } = {}) {
+export async function reemplazarMiFoto({ id, versionEsperada, claveIdempotencia, ruta } = {}, { actorEsperado } = {}) {
+  const resultado = await escribirRPC('reemplazar_mi_foto', {
+    p_id: id, p_version: versionEsperada, p_clave: claveIdempotencia, p_ruta: ruta,
+  }, actorEsperado);
+  if (resultado?.ok) invalidarFotoPrivada(id);
+  return resultado;
+}
+
+const MAX_FIRMAS_SIMULTANEAS = 2;
+const MAX_REINTENTOS_FIRMA = 2;
+const colaFirmas = [];
+let firmasActivas = 0;
+const firmasVigentes = new Map();
+const firmasPendientes = new Map();
+let identidadCache = null;
+let generacionCache = 0;
+function limpiarFirmas() { generacionCache++; firmasVigentes.clear();
+  for (const trabajo of firmasPendientes.values()) trabajo.control.abort();
+  firmasPendientes.clear(); identidadCache = null; }
+escucharCierreSesionLocal(limpiarFirmas);
+if (typeof window !== 'undefined') escucharCambiosAuth(notificacion => {
+  if (notificacion?.evento === 'SIGNED_OUT' || notificacion?.estado === 'NO_AUTENTICADO') limpiarFirmas();
+});
+export function invalidarFotoPrivada(id) {
+  for (const clave of firmasVigentes.keys()) if (!id || clave.includes(`:${id}:`)) firmasVigentes.delete(clave);
+  for (const [clave, trabajo] of firmasPendientes) if (!id || clave.includes(`:${id}:`)) {
+    trabajo.control.abort(); firmasPendientes.delete(clave);
+  }
+  generacionCache++;
+}
+
+function bombearColaFirmas() {
+  while (firmasActivas < MAX_FIRMAS_SIMULTANEAS && colaFirmas.length) {
+    const trabajo = colaFirmas.shift();
+    trabajo.signal?.removeEventListener('abort', trabajo.cancelarEnCola);
+    if (trabajo.signal?.aborted) {
+      trabajo.resolver(fallo('CANCELADA'));
+      continue;
+    }
+    firmasActivas++;
+    Promise.resolve().then(trabajo.ejecutar).then(trabajo.resolver, () => trabajo.resolver(fallo('SERVIDOR')))
+      .finally(() => { firmasActivas--; bombearColaFirmas(); });
+  }
+}
+
+function encolarFirma(ejecutar, signal) {
+  if (signal?.aborted) return Promise.resolve(fallo('CANCELADA'));
+  return new Promise(resolve => {
+    const trabajo = { ejecutar, signal, resolver: resolve, cancelarEnCola: null };
+    trabajo.cancelarEnCola = () => {
+      const posicion = colaFirmas.indexOf(trabajo);
+      if (posicion < 0) return;
+      colaFirmas.splice(posicion, 1);
+      signal.removeEventListener('abort', trabajo.cancelarEnCola);
+      resolve(fallo('CANCELADA'));
+    };
+    signal?.addEventListener('abort', trabajo.cancelarEnCola, { once: true });
+    colaFirmas.push(trabajo);
+    bombearColaFirmas();
+  });
+}
+
+async function identidadFirmaActual() {
+  const r = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+  return r?.ok && idValido(r.datos?.id) && idValido(r.datos?.sesionId)
+    ? { id: r.datos.id.toLowerCase(), sesionId: r.datos.sesionId.toLowerCase() } : null;
+}
+
+function mismaIdentidadFirma(a, b) {
+  return !!a && !!b && a.id === b.id && a.sesionId === b.sesionId;
+}
+
+function esperarReintentoFirma(ms, signal) {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise(resolve => {
+    let terminado = false;
+    const fin = resultado => {
+      if (terminado) return;
+      terminado = true; clearTimeout(timer); signal?.removeEventListener('abort', cancelar); resolve(resultado);
+    };
+    const cancelar = () => fin(false);
+    const timer = setTimeout(() => fin(true), ms);
+    signal?.addEventListener('abort', cancelar, { once: true });
+  });
+}
+
+async function firmarFotoEnCola(id, identidadEsperada, signal) {
+  for (let intento = 0; intento <= MAX_REINTENTOS_FIRMA; intento++) {
+    if (signal?.aborted) return fallo('CANCELADA');
+    const identidadAntes = await identidadFirmaActual();
+    if (signal?.aborted) return fallo('CANCELADA');
+    if (!mismaIdentidadFirma(identidadEsperada, identidadAntes)) return fallo('NO_AUTORIZADO');
+    const resultado = await consultarServidorFotos({ accion: 'firmar', articuloId: id,
+      actorEsperado: identidadEsperada.id, identidadEsperada }, signal);
+    if (signal?.aborted) return fallo('CANCELADA');
+    const identidadDespues = await identidadFirmaActual();
+    if (signal?.aborted) return fallo('CANCELADA');
+    if (!mismaIdentidadFirma(identidadEsperada, identidadDespues)) return fallo('NO_AUTORIZADO');
+    if (resultado?.error?.codigo !== 'LIMITE' || intento === MAX_REINTENTOS_FIRMA) return resultado;
+    if (!await esperarReintentoFirma(250 * (2 ** intento), signal)) return fallo('CANCELADA');
+  }
+  return fallo('LIMITE');
+}
+
+export async function resolverFotoPrivada(id, { signal, versionFoto = '' } = {}) {
   if (!idValido(id)) return fallo('VALIDACION');
+  if (signal?.aborted) return fallo('CANCELADA');
+  if (typeof versionFoto !== 'string' || versionFoto.length > 500) return fallo('VALIDACION');
   const configuracion = validarConfiguracionPublica();
   if (!configuracion.ok) return configuracion;
-  const resultado = await consultarServidorFotos({ accion: 'firmar', articuloId: id }, signal);
-  if (!resultado.ok) return resultado;
-  try {
-    const { url: firma, expiraEn } = resultado.datos;
-    const url = new URL(firma);
-    const tokens = url.searchParams.getAll('token');
-    if (url.origin !== configuracion.datos.supabaseUrl || url.username || url.password || url.hash
-      || !/^\/storage\/v1\/object\/sign\/articulos\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+\.(jpe?g|png|webp)$/.test(url.pathname)
-      || tokens.length !== 1 || !tokens[0] || [...url.searchParams.keys()].length !== 1
-      || !(Date.parse(expiraEn) > Date.now())) return fallo('SERVIDOR');
-    return exito({ url: url.href, expiraEn });
-  } catch {
-    return fallo('SERVIDOR');
+  const identidadEsperada = await identidadFirmaActual();
+  if (signal?.aborted) return fallo('CANCELADA');
+  if (!identidadEsperada) return fallo('NO_AUTORIZADO');
+  const identidadClave = `${identidadEsperada.id}:${identidadEsperada.sesionId}`;
+  if (identidadCache && identidadCache !== identidadClave) limpiarFirmas();
+  identidadCache = identidadClave;
+  const clave = `${identidadClave}:${id}:${versionFoto}`;
+  const almacenada = firmasVigentes.get(clave);
+  if (versionFoto && almacenada && Date.parse(almacenada.expiraEn) > Date.now() + 5000) return exito(almacenada);
+  firmasVigentes.delete(clave);
+  let pendiente = firmasPendientes.get(clave);
+  if (!pendiente) {
+    const generacion = generacionCache;
+    const control = new AbortController();
+    pendiente = { control, interesados: 0, promesa: null };
+    pendiente.promesa = encolarFirma(() => firmarFotoEnCola(id, identidadEsperada, control.signal), control.signal).then(resultado => {
+      if (!resultado?.ok) return resultado;
+      try {
+        const { url: firma, expiraEn } = resultado.datos;
+        const url = new URL(firma);
+        const tokens = url.searchParams.getAll('token');
+        if (url.origin !== configuracion.datos.supabaseUrl || url.username || url.password || url.hash
+          || !/^\/storage\/v1\/object\/sign\/articulos\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+\.(jpe?g|png|webp)$/.test(url.pathname)
+          || tokens.length !== 1 || !tokens[0] || [...url.searchParams.keys()].length !== 1
+          || !(Date.parse(expiraEn) > Date.now())) return fallo('SERVIDOR');
+        const datos = { url: url.href, expiraEn };
+        if (versionFoto && generacion === generacionCache) {
+          firmasVigentes.set(clave, datos);
+          if (firmasVigentes.size > 100) firmasVigentes.delete(firmasVigentes.keys().next().value);
+        }
+        return exito(datos);
+      } catch { return fallo('SERVIDOR'); }
+    }).finally(() => { if (firmasPendientes.get(clave) === pendiente) firmasPendientes.delete(clave); });
+    firmasPendientes.set(clave, pendiente);
   }
+  pendiente.interesados++;
+  let cancelar;
+  const resultado = await (signal ? Promise.race([pendiente.promesa, new Promise(resolve => {
+    cancelar = () => resolve(fallo('CANCELADA'));
+    if (signal.aborted) cancelar();
+    else signal.addEventListener('abort', cancelar, { once: true });
+  })]) : pendiente.promesa).finally(() => {
+    signal?.removeEventListener('abort', cancelar);
+    pendiente.interesados--;
+    if (pendiente.interesados === 0 && firmasPendientes.get(clave) === pendiente) {
+      firmasPendientes.delete(clave); pendiente.control.abort();
+    }
+  });
+  if (signal?.aborted) return fallo('CANCELADA');
+  if (!mismaIdentidadFirma(identidadEsperada, await identidadFirmaActual())) return fallo('NO_AUTORIZADO');
+  return resultado;
 }

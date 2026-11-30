@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Inicia sesión en CampusLoop, la comunidad de estudiantes universitarios para comprar y vender artículos.">
+  <title>Iniciar sesión — CampusLoop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+<link rel="stylesheet" href="/css/agente.css"><script type="module" src="/js/agente-montaje.js"></script></head>
+<body class="auth-page">
+  <a class="skip-link" href="#contenido">Saltar al formulario</a>
+  <p id="auth-pending" class="visually-hidden">Comprueba tu sesión antes de continuar.</p>
+
+  <main id="contenido" class="auth-main page-width" tabindex="-1">
+    <div class="auth-layout">
+      <!-- Panel de presentación de Desktop; en Mobile la fotografía pasa a la tarjeta. -->
+      <section class="auth-story" aria-labelledby="auth-story-title">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, inicio"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <p id="auth-story-title" class="auth-story-title">Compra y vende entre estudiantes universitarios</p>
+        <p class="auth-story-description">Una comunidad para encontrar oportunidades dentro de tu universidad.</p>
+        <img class="auth-story-photo" src="/assets/images/estudiantes-biblioteca.jpg" width="496" height="440" alt="Estudiantes reunidos en la biblioteca de su universidad.">
+      </section>
+
+      <section class="auth-card" aria-labelledby="login-title">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, inicio"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <img class="auth-mobile-photo" src="/assets/images/estudiantes-biblioteca.jpg" width="310" height="136" alt="Estudiantes reunidos en la biblioteca de su universidad.">
+        <a class="auth-back" href="/index.html">← Volver al inicio</a>
+
+        <div class="auth-heading">
+          <h1 id="login-title">Iniciar sesión</h1>
+          <p>Continúa con tu cuenta para comprar y vender entre estudiantes.</p>
+        </div>
+
+        <form id="login-form" class="auth-form" method="post" novalidate>
+          <div class="auth-field">
+            <label for="correo">Correo universitario</label>
+            <input class="auth-control" id="correo" name="correo" type="email" autocomplete="username" inputmode="email" spellcheck="false" required maxlength="254" aria-describedby="correo-error" placeholder="maria.lopez@pucp.edu.pe">
+            <p id="correo-error" class="auth-hint" hidden></p>
+          </div>
+
+          <div class="auth-field">
+            <label for="contrasena">Contraseña</label>
+            <div class="auth-password-field">
+              <input class="auth-control" id="contrasena" name="contrasena" type="password" autocomplete="current-password" required maxlength="128" aria-describedby="contrasena-error" placeholder="••••••••">
+              <button class="auth-password-toggle" type="button" data-password-toggle="contrasena" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+            <p id="contrasena-error" class="auth-hint" hidden></p>
+          </div>
+
+          <div class="auth-options">
+            <label class="auth-remember" for="recordarme"><input id="recordarme" name="recordarme" type="checkbox"><span>Recordarme en este dispositivo</span></label>
+            <button class="auth-recovery" id="recuperacion-abrir" type="button">¿Olvidaste tu contraseña?</button>
+          </div>
+
+          <button class="button button-primary auth-submit" type="submit" disabled>Ingresar</button>
+          <div id="login-mensaje" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+          <a class="auth-register" href="/pages/auth/registro.html">¿Aún no tienes una cuenta? Crear cuenta</a>
+        </form>
+
+        <form id="recuperacion-form" class="auth-form" method="post" novalidate hidden>
+          <div class="auth-heading"><h2>Recuperar contraseña</h2><p>Te enviaremos un enlace si el correo puede recuperar una cuenta.</p></div>
+          <div class="auth-field">
+            <label for="recuperacion-correo">Correo electrónico</label>
+            <input class="auth-control" id="recuperacion-correo" type="email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="recuperacion-correo-error">
+            <p id="recuperacion-correo-error" class="auth-hint" hidden></p>
+          </div>
+          <button class="button button-primary auth-submit" type="submit">Enviar enlace</button>
+          <div id="recuperacion-mensaje" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+          <button class="auth-register" id="recuperacion-volver" type="button">Volver al inicio de sesión</button>
+        </form>
+
+        <form id="restablecer-form" class="auth-form" method="post" novalidate hidden>
+          <div class="auth-heading"><h2>Establecer contraseña nueva</h2><p>Elige una contraseña de al menos 8 caracteres.</p></div>
+          <div class="auth-field">
+            <label for="restablecer-contrasena">Nueva contraseña</label>
+            <div class="auth-password-field">
+              <input class="auth-control" id="restablecer-contrasena" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="restablecer-contrasena-error">
+              <button class="auth-password-toggle" type="button" data-password-toggle="restablecer-contrasena" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+            <p id="restablecer-contrasena-error" class="auth-hint" hidden></p>
+          </div>
+          <div class="auth-field">
+            <label for="restablecer-confirmacion">Confirmar contraseña</label>
+            <div class="auth-password-field">
+              <input class="auth-control" id="restablecer-confirmacion" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="restablecer-confirmacion-error">
+              <button class="auth-password-toggle" type="button" data-password-toggle="restablecer-confirmacion" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+            </div>
+            <p id="restablecer-confirmacion-error" class="auth-hint" hidden></p>
+          </div>
+          <button class="button button-primary auth-submit" type="submit">Guardar contraseña</button>
+          <div id="restablecer-mensaje" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+          <a class="auth-register" href="/pages/auth/login.html">Ir al inicio de sesión</a>
+        </form>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/js/acceso-ui.js"></script>
+</body>
+</html>

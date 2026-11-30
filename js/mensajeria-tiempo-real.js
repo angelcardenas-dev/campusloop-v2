@@ -117,3 +117,95 @@ export async function suscribirMensajes(conversacionId, { actorEsperado, cursor 
     return fallo('SERVIDOR');
   }
 }
+
+// Las señales no se usan como datos: el consumidor vuelve a consultar con RLS.
+export async function suscribirInteracciones({ actorEsperado, alCambio, alError = () => {},
+  obtenerCliente = obtenerClienteSupabase, obtenerIdentidad = obtenerUsuarioActual,
+  intervaloMs = 30000 } = {}) {
+  if (typeof actorEsperado !== 'string' || !UUID.test(actorEsperado)
+    || typeof alCambio !== 'function' || typeof alError !== 'function'
+    || !Number.isInteger(intervaloMs) || intervaloMs < 1000) return fallo('VALIDACION');
+  let sdk, canal, auth, temporizador, activo = true, ocupado = false, repetir = false, sesionId;
+  let turno = 0;
+  const actor = actorEsperado.toLowerCase();
+  const desmontar = () => {
+    if (!activo) return;
+    activo = false; turno++;
+    clearInterval(temporizador);
+    globalThis.removeEventListener?.('focus', alFoco);
+    globalThis.document?.removeEventListener?.('visibilitychange', alVisibilidad);
+    auth?.data?.subscription?.unsubscribe();
+    if (canal) void sdk.removeChannel(canal).catch(() => {});
+  };
+  const cerrar = codigo => { if (activo) { desmontar(); alError(codigo); } };
+  const identidad = async () => {
+    try {
+      const r = await obtenerIdentidad({ verificarSesionMemoria: true });
+      return r?.ok && UUID.test(r.datos?.id || '') && UUID.test(r.datos?.sesionId || '')
+        ? { id: r.datos.id.toLowerCase(), sesionId: r.datos.sesionId.toLowerCase() } : null;
+    } catch { return null; }
+  };
+  const reconciliar = async () => {
+    if (!activo) return;
+    if (ocupado) { repetir = true; return; }
+    ocupado = true;
+    const actual = turno;
+    try {
+      do {
+        repetir = false;
+        const usuario = await identidad();
+        if (!activo || actual !== turno) return;
+        if (!usuario || usuario.id !== actor || usuario.sesionId !== sesionId) {
+          cerrar('NO_AUTORIZADO'); return;
+        }
+        await alCambio();
+      } while (activo && actual === turno && repetir);
+    } catch { if (activo && actual === turno) alError('RED'); }
+    finally { ocupado = false; }
+  };
+  const alFoco = () => { if (!globalThis.document?.hidden) void reconciliar(); };
+  const alVisibilidad = () => { if (!globalThis.document?.hidden) void reconciliar(); };
+  try {
+    const resultado = await obtenerCliente();
+    if (!resultado?.ok) return fallo('SERVIDOR');
+    sdk = resultado.datos;
+    const usuario = await identidad();
+    if (!usuario || usuario.id !== actor) return fallo('NO_AUTORIZADO');
+    sesionId = usuario.sesionId;
+    auth = sdk.auth.onAuthStateChange?.((evento, sesion) => {
+      if (evento === 'SIGNED_OUT'
+        || (evento === 'SIGNED_IN' && sesion?.user?.id
+          && sesion.user.id.toLowerCase() !== actor)) {
+        queueMicrotask(() => { cerrar('NO_AUTORIZADO'); }); return;
+      }
+      if (['SIGNED_IN', 'USER_UPDATED', 'TOKEN_REFRESHED', 'INITIAL_SESSION'].includes(evento)) {
+        queueMicrotask(() => { void reconciliar(); });
+      }
+    });
+    if (!activo) return fallo('NO_AUTORIZADO');
+    canal = sdk.channel(`tb4-interacciones-${actor}`);
+    for (const table of ['conversaciones', 'reservas']) {
+      for (const columna of ['comprador_id', 'vendedor_id']) {
+        for (const event of table === 'reservas' ? ['INSERT', 'UPDATE'] : ['INSERT']) {
+          canal.on('postgres_changes', { event, schema: 'public', table,
+            filter: `${columna}=eq.${actor}`, select: 'id,comprador_id,vendedor_id' },
+          () => { void reconciliar(); });
+        }
+      }
+    }
+    canal.subscribe(estado => {
+      if (!activo) return;
+      if (estado === 'SUBSCRIBED') void reconciliar();
+      else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(estado)) alError('RED');
+    });
+    temporizador = setInterval(() => {
+      if (!globalThis.document?.hidden) void reconciliar();
+    }, intervaloMs);
+    globalThis.addEventListener?.('focus', alFoco);
+    globalThis.document?.addEventListener?.('visibilitychange', alVisibilidad);
+    return { ok: true, datos: { desmontar, reconciliar }, error: null };
+  } catch {
+    desmontar();
+    return fallo('SERVIDOR');
+  }
+}

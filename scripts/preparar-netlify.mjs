@@ -1,23 +1,24 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /* Datos: lista permitida; no copiar directorios ni descubrir archivos nuevos. */
 const PAGINAS = [
   'index.html',
-  'login.html',
-  'registro.html',
-  'inicio.html',
-  'explorar.html',
-  'detalle.html',
-  'perfil-vendedor.html',
-  'activar-vendedor.html',
-  'activar-vendedor-activo.html',
-  'publicar.html',
-  'publicar-exito.html',
-  'reservas.html',
-  'reservas-consulta.html',
-  'cuenta.html',
+  'pages/auth/login.html',
+  'pages/auth/registro.html',
+  'pages/legal/terminos.html',
+  'pages/legal/privacidad.html',
+  'pages/marketplace/inicio.html',
+  'pages/marketplace/explorar.html',
+  'pages/marketplace/detalle.html',
+  'pages/marketplace/publicar.html',
+  'pages/marketplace/mis-publicaciones.html',
+  'pages/cuenta/cuenta.html',
+  'pages/vendedor/perfil-vendedor.html',
+  'pages/vendedor/activar-vendedor.html',
+  'pages/reservas/reservas.html',
 ];
 const RECURSOS = [
   'css/styles.css',
@@ -26,6 +27,7 @@ const RECURSOS = [
   'js/agente-cliente.js',
   'js/agente-integracion-widget.js',
   'js/agente-montaje.js',
+  'js/agente-herramientas.js',
   'js/agente-contexto-catalogo.js',
   'js/agente-memoria.js',
   'js/agente-memoria-coordinador.js',
@@ -39,17 +41,31 @@ const RECURSOS = [
   'js/config-publica.js',
   'js/catalogo.js',
   'js/articulos.js',
+  'js/marketplace-presentacion.js',
+  'js/detalle-articulo.js',
+  'js/perfil-vendedor.js',
   'js/directorios.js',
   'js/perfiles.js',
   'js/reservas.js',
+  'js/reservas-ui.js',
   'js/mensajeria.js',
   'js/mensajeria-tiempo-real.js',
   'js/operaciones-tb4.js',
   'js/landing.js',
   'js/imagenes.js',
   'js/cuenta.js',
+  'js/cuenta-edicion.js',
+  'js/cuenta-revision.js',
+  'js/notificaciones-ui.js',
+  'js/demo-solicitudes.js',
+  'js/asistente.js',
+  'js/publicar-ia.js',
   'js/publicaciones.js',
+  'js/publicar-integracion.js',
+  'js/fotografias-storage.js',
   'js/vendedor.js',
+  'js/activar-vendedor-integracion.js',
+  'js/mis-publicaciones.js',
   'assets/fonts/inter-variable.woff2',
   'assets/fonts/license.txt',
   'assets/icons/campana.svg',
@@ -88,6 +104,26 @@ const RECURSOS = [
 const ARCHIVOS = [...PAGINAS, ...RECURSOS].sort();
 const PERMITIDOS = new Set(ARCHIVOS);
 const RAIZ = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+if (process.argv.includes('--netlify')) {
+  if (process.platform !== 'linux' || process.arch !== 'x64'
+    || !process.report.getReport().header.glibcVersionRuntime) {
+    throw new Error('El paquete de fotos-tb4 requiere construir en Linux x64 glibc. Usa un build remoto de Netlify o un entorno Linux.');
+  }
+  const instalacion = spawnSync('npm', ['ci', '--include=optional', '--os=linux', '--cpu=x64', '--libc=glibc'],
+    { cwd: RAIZ, stdio: 'inherit' });
+  if (instalacion.error || instalacion.status !== 0) {
+    throw new Error('No se pudieron instalar las dependencias Linux de Sharp desde package-lock.json.');
+  }
+  for (const archivo of [
+    'node_modules/sharp/package.json',
+    'node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-0.35.5.node',
+    'node_modules/@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.8.18.7',
+  ]) {
+    if (!existsSync(resolve(RAIZ, archivo))) {
+      throw new Error(`Falta ${archivo} para fotos-tb4. Instala con npm ci --include=optional en Linux x64 glibc antes de construir.`);
+    }
+  }
+}
 const DESTINO = resolve(RAIZ, 'dist');
 const ORIGEN_VALIDACION = 'https://campusloop.invalid'; // Solo resolución local; sin red.
 
@@ -101,6 +137,38 @@ function comprobarFuente(archivo) {
   }
   if (!lstatSync(ruta).isFile()) throw new Error(`No es un archivo regular: ${archivo}`);
   return readFileSync(ruta);
+}
+
+function configurarFrontendPublico(bytes) {
+  const valores = [process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, process.env.APP_ORIGIN];
+  const produccion = process.env.CONTEXT === 'production' || process.env.NODE_ENV === 'production';
+  if (valores.every(valor => !valor)) {
+    if (produccion) throw new Error('El build de producción requiere SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY y APP_ORIGIN.');
+    return bytes;
+  }
+  if (valores.some(valor => !valor)) throw new Error('Configura SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY y APP_ORIGIN en conjunto.');
+  const [supabaseUrl, supabasePublishableKey, appOrigin] = valores.map(valor => valor.trim());
+  let supabase, app;
+  try { supabase = new URL(supabaseUrl); app = new URL(appOrigin); }
+  catch { throw new Error('La configuración pública contiene una URL inválida.'); }
+  if (supabase.protocol !== 'https:' || !supabase.hostname.includes('.') || supabase.username || supabase.password
+    || supabase.search || supabase.hash || !['', '/'].includes(supabase.pathname)
+    || !/^sb_publishable_[A-Za-z0-9_-]{16,256}$/.test(supabasePublishableKey)
+    || app.protocol !== 'https:' || !app.hostname.includes('.') || app.pathname !== '/' || app.search || app.hash
+    || app.username || app.password) throw new Error('Configuración pública inválida; solo se aceptan URLs HTTPS y publishable keys.');
+  const demoRevisorEmail = (process.env.DEMO_REVISOR_EMAIL ?? '').trim().toLowerCase();
+  if (demoRevisorEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(demoRevisorEmail)) {
+    throw new Error('DEMO_REVISOR_EMAIL debe ser un correo valido.');
+  }
+  const configuracion = { supabaseUrl: supabase.origin, supabasePublishableKey,
+    appOrigin: app.origin, authEmailRedirectTo: `${app.origin}/pages/auth/login.html`,
+    demoRevisorEmail, demoAcademica: process.env.DEMO_ACADEMICA === 'true',
+    iaSugerenciasHabilitadas: process.env.IA_SUGERENCIAS_HABILITADAS === 'true',
+    agenteHabilitado: process.env.AGENTE_HABILITADO === 'true' };
+  const fuente = bytes.toString('utf8');
+  const funciones = fuente.slice(fuente.indexOf('/* Funciones */'));
+  if (!funciones.startsWith('/* Funciones */')) throw new Error('No se pudo preparar la configuración pública.');
+  return Buffer.from(`/* Configuración pública generada durante el build. */\nexport const CONFIGURACION_PUBLICA = Object.freeze(${JSON.stringify(configuracion)});\n\n${funciones}`);
 }
 
 function verificarReferencias(contenidos) {
@@ -150,8 +218,10 @@ function verificarReferencias(contenidos) {
       // Importaciones literales de los módulos actuales, sin ejecutarlos.
       for (const m of texto.matchAll(/^\s*(?:import|export)\s+(?:[^;]*?\s+from\s*)?["']([^"']+)["']/gm)) verificar(m[1], archivo);
       for (const m of texto.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)) verificar(m[1], archivo);
-      // Destinos literales de navegación/imágenes; los 14 documentos están en raíz.
+      // Destinos literales de navegación/imágenes; los documentos están en raíz.
       for (const m of texto.matchAll(/["'`]((?:[\w.-]+\/)*[\w.-]+\.(?:html|svg|png|jpe?g|webp|woff2?))(?=["'`?#])/g)) verificar(m[1], 'index.html');
+      // Rutas públicas explícitas de las páginas organizadas por función.
+      for (const m of texto.matchAll(/pages\/[\w./-]+\.html/g)) verificar('/' + m[0], archivo);
     }
   }
   return { comprobadas, externas: [...externas].sort() };
@@ -191,6 +261,7 @@ function prepararPublicacion() {
   if (PERMITIDOS.size !== ARCHIVOS.length || PAGINAS.length !== 14) throw new Error('Lista de publicación inconsistente.');
   // Validar todas las fuentes y referencias antes de reemplazar un artefacto anterior.
   const contenidos = new Map(ARCHIVOS.map(archivo => [archivo, comprobarFuente(archivo)]));
+  contenidos.set('js/config-publica.js', configurarFrontendPublico(contenidos.get('js/config-publica.js')));
   const referencias = verificarReferencias(contenidos);
   prepararDestino();
   for (const [archivo, bytes] of contenidos) {

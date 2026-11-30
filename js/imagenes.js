@@ -1,25 +1,25 @@
 /*
  * Selección, validación y previsualización local de fotografías.
- * La subida queda detrás de una dependencia inyectada hasta confirmar Storage.
- * El adaptador deberá usar el cliente único de js/supabase-cliente.js.
- * No crea clientes Supabase, buckets, rutas ni permisos.
+ * La subida se inyecta desde el adaptador que usa el cliente compartido y las
+ * operaciones autorizadas de Storage. Este módulo no crea clientes ni permisos.
  */
 (function (global) {
   'use strict';
 
   const MAX_BYTES = 2 * 1024 * 1024;
-  const MIN_DIMENSION = 100;
-  const MAX_DIMENSION = 12000;
+  const MIN_DIMENSION = 1;
+  const MAX_DIMENSION = 24000000;
+  const MAX_PIXELES = 24000000;
   const SUBIDA_TIMEOUT_MS = 15000;
   const TIPOS = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const EXTENSIONES = Object.freeze({ 'image/jpeg': /\.(?:jpe?g)$/i, 'image/png': /\.png$/i, 'image/webp': /\.webp$/i });
   const MENSAJES = Object.freeze({
     TIPO: 'Selecciona una fotografía JPEG, PNG o WebP.',
-    TAMANO: 'La fotografía debe pesar como máximo 2 MiB (límite objetivo, pendiente de confirmar en Storage).',
+    TAMANO: 'La fotografía debe pesar como máximo 2 MiB.',
     DIMENSIONES: 'No se pudieron validar las dimensiones de la fotografía.',
     VISTA: 'No se pudo previsualizar la fotografía seleccionada.',
-    SUBIDA_PENDIENTE: 'Integración pendiente: Bernabé debe confirmar Storage y la autorización de subida.',
+    SUBIDA_PENDIENTE: 'La subida de fotografías no está habilitada en este servicio.',
     SUBIDA: 'No se pudo preparar la fotografía. El formulario conserva sus datos.',
     SUBIDA_TIMEOUT: 'La subida tardó demasiado. Comprueba su estado antes de reintentar.',
   });
@@ -28,12 +28,25 @@
     if (!archivo || typeof archivo !== 'object' || !TIPOS.has(archivo.type)) return { ok: false, codigo: 'TIPO' };
     const limiteBytes = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? Math.min(maxBytes, MAX_BYTES) : MAX_BYTES;
     if (!Number.isSafeInteger(archivo.size) || archivo.size <= 0 || archivo.size > limiteBytes) return { ok: false, codigo: 'TAMANO' };
-    if (typeof crearBitmap !== 'function') return { ok: false, codigo: 'DIMENSIONES' };
     let bitmap;
     try {
-      bitmap = await crearBitmap(archivo);
+      try {
+        if (typeof crearBitmap !== 'function') throw new Error('DECODIFICADOR');
+        bitmap = await crearBitmap.call(global, archivo);
+      } catch {
+        bitmap = await new Promise((resolve, reject) => {
+          const imagen = new global.Image();
+          const url = global.URL.createObjectURL(archivo);
+          const limpiar = () => { global.clearTimeout(timer); imagen.onload = imagen.onerror = null; global.URL.revokeObjectURL(url); };
+          const timer = global.setTimeout(() => { limpiar(); reject(new Error('IMAGEN')); }, 10000);
+          imagen.onload = () => { const datos = { width: imagen.naturalWidth, height: imagen.naturalHeight }; limpiar(); resolve(datos); };
+          imagen.onerror = () => { limpiar(); reject(new Error('IMAGEN')); };
+          imagen.src = url;
+        });
+      }
       if (!Number.isSafeInteger(bitmap.width) || bitmap.width < MIN_DIMENSION || bitmap.width > MAX_DIMENSION
-        || !Number.isSafeInteger(bitmap.height) || bitmap.height < MIN_DIMENSION || bitmap.height > MAX_DIMENSION) return { ok: false, codigo: 'DIMENSIONES' };
+        || !Number.isSafeInteger(bitmap.height) || bitmap.height < MIN_DIMENSION || bitmap.height > MAX_DIMENSION
+        || bitmap.width * bitmap.height > MAX_PIXELES) return { ok: false, codigo: 'DIMENSIONES' };
       return { ok: true, datos: Object.freeze({ archivo, formato: archivo.type, bytes: archivo.size, ancho: bitmap.width, alto: bitmap.height }), error: null };
     } catch { return { ok: false, codigo: 'DIMENSIONES' }; }
     finally { bitmap?.close?.(); }
@@ -63,7 +76,8 @@
       || !Object.hasOwn(EXTENSIONES, referencia.formato) || !EXTENSIONES[referencia.formato].test(referencia.ruta)
       || !Number.isSafeInteger(referencia.bytes) || referencia.bytes <= 0 || referencia.bytes > MAX_BYTES
       || !Number.isSafeInteger(referencia.ancho) || referencia.ancho < MIN_DIMENSION || referencia.ancho > MAX_DIMENSION
-      || !Number.isSafeInteger(referencia.alto) || referencia.alto < MIN_DIMENSION || referencia.alto > MAX_DIMENSION) return false;
+      || !Number.isSafeInteger(referencia.alto) || referencia.alto < MIN_DIMENSION || referencia.alto > MAX_DIMENSION
+      || referencia.ancho * referencia.alto > MAX_PIXELES) return false;
     const [propietario, nombre, extra] = referencia.ruta.split('/');
     if (extra !== undefined || propietario !== contexto.propietarioId.toLowerCase()
       || !UUID.test(propietario) || !/^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(nombre || '')) return false;
@@ -208,7 +222,9 @@
       vista.src = urlNueva;
       vista.hidden = false;
       retirar.disabled = false;
-      mensaje.textContent = 'Fotografía lista para previsualizar. La subida se confirma al publicar.';
+      retirar.hidden = false;
+      entrada.closest('.publish-photo-upload')?.setAttribute('data-seleccionada', 'true');
+      mensaje.textContent = nuevo.name + ' · Haz clic para cambiar la fotografía.';
     };
 
     const onRetirar = () => {
@@ -225,10 +241,19 @@
       vista.removeAttribute('src');
       vista.hidden = true;
       retirar.disabled = true;
+      retirar.hidden = true;
+      entrada.closest('.publish-photo-upload')?.removeAttribute('data-seleccionada');
       mensaje.textContent = 'Fotografía retirada.';
     };
 
     entrada.addEventListener('change', onSeleccion);
+    retirar.hidden = true;
+    const zona = entrada.closest('.publish-photo-upload');
+    const abrir = evento => { if (evento.target !== entrada && !evento.target.closest('button')) entrada.click(); };
+    const teclado = evento => { if (evento.target === zona && ['Enter', ' '].includes(evento.key)) { evento.preventDefault(); entrada.click(); } };
+    const arrastrar = evento => evento.preventDefault();
+    const soltar = evento => { evento.preventDefault(); if (evento.dataTransfer?.files?.length === 1) { entrada.files = evento.dataTransfer.files; void onSeleccion(); } };
+    if (zona) { zona.tabIndex = 0; zona.setAttribute('aria-label', 'Seleccionar o cambiar fotografía'); zona.addEventListener('click', abrir); zona.addEventListener('keydown', teclado); zona.addEventListener('dragover', arrastrar); zona.addEventListener('drop', soltar); }
     retirar.addEventListener('click', onRetirar);
     return {
       obtenerArchivo: () => validacionActual,
@@ -293,6 +318,7 @@
         seleccionPendiente = false;
         abortarPreparacion();
         entrada.removeEventListener('change', onSeleccion);
+        if (zona) { zona.removeEventListener('click', abrir); zona.removeEventListener('keydown', teclado); zona.removeEventListener('dragover', arrastrar); zona.removeEventListener('drop', soltar); }
         retirar.removeEventListener('click', onRetirar);
         const urls = new Set([urlActual, fotografiaConfirmada?.url].filter(Boolean));
         for (const url of urls) limpiarUrl(url);
@@ -319,6 +345,6 @@
     }
   }
 
-  global.CampusLoopImagenes = Object.freeze({ MAX_BYTES, MIN_DIMENSION, MAX_DIMENSION, SUBIDA_TIMEOUT_MS, MENSAJES,
+  global.CampusLoopImagenes = Object.freeze({ MAX_BYTES, MIN_DIMENSION, MAX_DIMENSION, MAX_PIXELES, SUBIDA_TIMEOUT_MS, MENSAJES,
     validarArchivo, contextoStorageValido, validarReferencia, validarPresentacionTemporal, crearControladorImagenes });
 })(typeof window === 'undefined' ? globalThis : window);

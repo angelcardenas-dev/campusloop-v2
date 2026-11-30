@@ -1,14 +1,4 @@
-/*
- * Controlador de Publicar. No implementa consultas REST ni crea un cliente.
- * El contrato del servicio CRUD sigue pendiente de acuerdo con Bernabé.
- * Estas son dependencias de prueba/preparación, no importaciones aprobadas:
- * - prepararPublicacion(datosFormulario) valida catálogos, precio, campus,
- *   fotografía y devuelve el DTO de escritura completo o un error seguro.
- * - servicios.crearPublicacion(dto, { signal }) devuelve { ok, datos, error }.
- * - consultar propias, actualizar y eliminar lógicamente también requieren
- *   acuerdo de parámetros/DTO, respuesta, sesión, permisos, errores,
- *   concurrencia e idempotencia antes de conectarse.
- */
+/* Controlador de UI: recibe servicios autorizados desde su adaptador de página. */
 (function (global) {
     "use strict";
 
@@ -18,15 +8,26 @@
     const CONDICIONES = new Set(["nuevo", "como_nuevo", "buen_estado", "usado"]);
     const EXTENSIONES_IMAGEN = Object.freeze({ "image/jpeg": /\.(?:jpe?g)$/i, "image/png": /\.png$/i, "image/webp": /\.webp$/i });
     const MAX_BYTES_IMAGEN = 2 * 1024 * 1024;
-    const MIN_DIMENSION_IMAGEN = 100;
-    const MAX_DIMENSION_IMAGEN = 12000;
+    const MIN_DIMENSION_IMAGEN = 1;
+    const MAX_DIMENSION_IMAGEN = 24000000;
+    const MAX_PIXELES_IMAGEN = 24000000;
     const MENSAJES = Object.freeze({
         VALIDACION: "Revisa los datos ingresados.",
         NO_AUTORIZADO: "No tienes permiso para realizar esta operación.",
         CONFLICTO: "La publicación cambió. Actualiza la información e inténtalo de nuevo.",
         RED: "No se pudo conectar con el servicio. Tus datos siguen en el formulario.",
+        TIEMPO: "La verificación de fotografías tardó demasiado. Conservamos el formulario y la fotografía.",
+        CONFIGURACION: "El servicio de fotografías no está configurado. Conservamos el formulario y la fotografía.",
+        FOTOS_DESHABILITADAS: "La publicación con fotografía está deshabilitada por el momento. Conservamos el formulario.",
         LIMITE: "Se alcanzó el límite de solicitudes. Inténtalo más tarde.",
         RESPUESTA_INVALIDA: "El servicio devolvió una respuesta que no pudimos validar.",
+        SUBIDA: "No se pudo subir la fotografía a Storage. El archivo seleccionado se conserva.",
+        TIEMPO_AGOTADO: "La subida o verificación agotó el tiempo de espera. Conservamos la fotografía para reintentar.",
+        ERROR_SUBIDA: "Falló la subida de la fotografía. Conservamos el formulario.",
+        ERROR_VERIFICACION: "La fotografía se subió, pero no pudo verificarse. Conservamos el archivo para reintentar.",
+        ERROR_ADAPTACION: "El servicio verificó la fotografía, pero su respuesta no coincide con el contrato esperado.",
+        ERROR_CREACION: "La fotografía está lista, pero no se pudo crear el artículo. Conservamos el mismo envío para reintentar.",
+        ERROR_VALIDACION_RESPUESTA: "El servicio recibió la creación, pero su respuesta no coincide con el artículo enviado. Conservamos el mismo envío para reconciliarlo.",
         SERVIDOR: "No se pudo completar la operación. Tus datos siguen en el formulario.",
     });
     const fallo = codigo => ({ ok: false, datos: null, error: {
@@ -85,7 +86,8 @@
             || !Object.hasOwn(EXTENSIONES_IMAGEN, imagen.formato) || !EXTENSIONES_IMAGEN[imagen.formato].test(imagen.ruta)
             || !Number.isSafeInteger(imagen.bytes) || imagen.bytes <= 0 || imagen.bytes > MAX_BYTES_IMAGEN
             || !Number.isSafeInteger(imagen.ancho) || imagen.ancho < MIN_DIMENSION_IMAGEN || imagen.ancho > MAX_DIMENSION_IMAGEN
-            || !Number.isSafeInteger(imagen.alto) || imagen.alto < MIN_DIMENSION_IMAGEN || imagen.alto > MAX_DIMENSION_IMAGEN) return false;
+            || !Number.isSafeInteger(imagen.alto) || imagen.alto < MIN_DIMENSION_IMAGEN || imagen.alto > MAX_DIMENSION_IMAGEN
+            || imagen.ancho * imagen.alto > MAX_PIXELES_IMAGEN) return false;
         const [dueno, nombre, extra] = imagen.ruta.split("/");
         return extra === undefined && UUID.test(dueno || "") && dueno === propietario.toLowerCase()
             && dueno === contextoStorage.propietarioId.toLowerCase()
@@ -131,11 +133,13 @@
         let enCurso = false;
         let publicacionIndeterminada = false;
         let creacionPendiente = false;
+        let intentoPendiente = null;
         let observadorIdentidadListo = false;
         let generacion = 0;
         let abortador = null;
         const limpiezas = [];
         const btn = documento?.getElementById("btn-publicar");
+        const btnReconciliar = documento?.getElementById("btn-reconciliar-publicacion");
         const titulo = documento?.getElementById("input-titulo");
         const descripcion = documento?.getElementById("input-descripcion");
         const mensaje = documento?.getElementById("mensaje-formulario");
@@ -144,10 +148,13 @@
         const precio = documento?.getElementById("input-precio");
         const campus = documento?.getElementById("input-campus");
         const estadoCatalogos = documento?.getElementById("estado-catalogos");
+        const panelConfirmacion = documento?.getElementById("publicar-confirmacion");
+        const layoutFormulario = documento?.querySelector?.(".publish-layout");
         if (!btn || !titulo || !descripcion || !mensaje) return { desmontar() {} };
 
         if (controles.has(btn)) return controles.get(btn);
         let restaurarBoton = null;
+        let publicacionConfirmada = false;
         const campos = new Map([
             [titulo, { error: documento.getElementById("error-titulo"), vacio: "Por favor, ingresa un título para tu artículo." }],
             [descripcion, { error: documento.getElementById("error-descripcion"), vacio: "Por favor, ingresa una descripción para tu artículo." }],
@@ -239,18 +246,41 @@
         const capturarFormularioVisible = () => Object.freeze({ titulo: titulo.value, descripcion: descripcion.value,
             categoriaId: categoria?.value || "", condicion: condicion?.value || "", precio: precio?.value || "",
             campusId: campus?.value || "" });
-        const formularioVisibleCoincide = captura => {
-            const actual = capturarFormularioVisible();
-            return Object.keys(captura).every(campo => actual[campo] === captura[campo]);
-        };
         const respuestaValida = r => r && typeof r === "object" && typeof r.ok === "boolean"
             && Object.hasOwn(r, "datos") && Object.hasOwn(r, "error")
             && (r.ok ? r.error === null && !!r.datos && typeof r.datos === "object" && !Array.isArray(r.datos)
                 : r.datos === null && !!r.error && typeof r.error === "object" && typeof r.error.codigo === "string");
 
+        function guardarIntentoIndeterminado(datos, contextoStorage, capturaFormulario, seleccionFotografia) {
+            publicacionIndeterminada = true;
+            intentoPendiente = Object.freeze({
+                datos: Object.freeze({ ...datos, imagen: Object.freeze({ ...datos.imagen }) }),
+                contextoStorage: Object.freeze({ ...contextoStorage }), capturaFormulario, seleccionFotografia,
+            });
+            if (btnReconciliar) btnReconciliar.hidden = false;
+        }
+
+        function limpiarIntentoIndeterminado() {
+            publicacionIndeterminada = false;
+            intentoPendiente = null;
+            if (btnReconciliar) { btnReconciliar.hidden = true; btnReconciliar.disabled = false; btnReconciliar.removeAttribute("aria-busy"); }
+        }
+
+        function confirmarCreacion(r, intento) {
+            if (!respuestaValida(r) || !r.ok || !validarArticulo(r.datos, intento.contextoStorage)
+                || !camposPublicacionCoinciden(r.datos, intento.datos)) return false;
+            publicacionConfirmada = true;
+            try { servicios.publicacionConfirmada?.(r.datos.id); } catch { /* no cambia el resultado confirmado por RPC */ }
+            limpiarIntentoIndeterminado(); creacionPendiente = false;
+            if (panelConfirmacion && layoutFormulario) {
+                layoutFormulario.hidden = true; panelConfirmacion.hidden = false; panelConfirmacion.focus?.();
+            } else mostrarMensaje("El servicio confirmó la publicación.", "info");
+            return true;
+        }
+
         async function publicar(evento) {
             evento.preventDefault();
-            if (desmontado || enCurso) return;
+            if (desmontado || enCurso || publicacionConfirmada) return;
             if (publicacionIndeterminada) {
                 mostrarMensaje("No se puede reenviar: el resultado anterior requiere reconciliación con el servicio autorizado.", "error");
                 return;
@@ -307,18 +337,20 @@
                 return;
             }
             let contextoStorage = null;
+            let respuestaContexto = null;
             try {
-                const contextoRespuesta = await esperarConLimite(() => resolverContextoStorage({ signal: abortador.signal }), abortador.signal, timeoutMs);
+                respuestaContexto = await esperarConLimite(() => resolverContextoStorage({ signal: abortador.signal }), abortador.signal, timeoutMs);
                 if (desmontado || operacion !== generacion) return;
-                if (respuestaValida(contextoRespuesta) && contextoRespuesta.ok
-                    && validarContextoStorage(contextoRespuesta.datos)) contextoStorage = Object.freeze({ ...contextoRespuesta.datos });
+                if (respuestaValida(respuestaContexto) && respuestaContexto.ok
+                    && validarContextoStorage(respuestaContexto.datos)) contextoStorage = Object.freeze({ ...respuestaContexto.datos });
             } catch (error) {
                 errorEspera = error;
                 if (error?.name === "TimeoutError") abortador.abort();
             }
             if (desmontado || operacion !== generacion) return;
             if (!contextoStorage) {
-                mostrarMensaje("No se pudo verificar el contexto de almacenamiento del propietario. Conservamos el formulario.", "error");
+                const codigo = errorEspera?.name === "TimeoutError" ? "TIEMPO" : respuestaContexto?.error?.codigo;
+                mostrarMensaje(MENSAJES[codigo] || MENSAJES.RESPUESTA_INVALIDA, "error");
                 enCurso = false; abortador = null; restaurarBoton();
                 return;
             }
@@ -356,7 +388,9 @@
                 const rechazado = respuestaValida(preparado) && !preparado.ok;
                 mostrarMensaje(errorEspera?.name === "TimeoutError"
                     ? "La preparación tardó demasiado. Tus datos siguen en el formulario; verifica el estado antes de reintentar."
-                    : rechazado ? resultadoSeguro(preparado.error).error.mensaje : MENSAJES_VALIDACION_DTO, "error");
+                    : rechazado ? resultadoSeguro(preparado.error).error.mensaje
+                    : preparado?.etapaError && MENSAJES[preparado.etapaError]
+                      ? MENSAJES[preparado.etapaError] : MENSAJES_VALIDACION_DTO, "error");
                 if (rechazado) {
                     const campo = [...campos.keys()].find(c => c.id === preparado.campo);
                     campo?.focus();
@@ -365,36 +399,39 @@
                 return;
             }
             mostrarMensaje("Enviando la publicación…", "info");
+            const intentoActual = Object.freeze({ datos: Object.freeze({ ...preparado.datos,
+                imagen: Object.freeze({ ...preparado.datos.imagen }) }), contextoStorage,
+                capturaFormulario, seleccionFotografia });
             try {
                 creacionPendiente = true;
                 const r = await esperarConLimite(() => servicios.crearPublicacion(preparado.datos, { signal: abortador.signal }), abortador.signal, timeoutMs);
                 if (desmontado || operacion !== generacion) return;
-                if (!respuestaValida(r)) { publicacionIndeterminada = true; mostrarMensaje(MENSAJES.RESPUESTA_INVALIDA + " El resultado requiere reconciliación antes de reintentar.", "error"); return; }
+                if (!respuestaValida(r)) { guardarIntentoIndeterminado(intentoActual.datos, contextoStorage, capturaFormulario, seleccionFotografia); mostrarMensaje(MENSAJES.RESPUESTA_INVALIDA + " Comprueba el mismo envío antes de iniciar otro.", "error"); return; }
                 if (!r.ok) {
-                    // Sin contrato de resultado definitivo del servicio, el artículo pudo crearse.
-                    publicacionIndeterminada = true;
-                    mostrarMensaje(`${resultadoSeguro(r.error).error.mensaje} El resultado requiere reconciliación antes de reintentar.`, "error");
+                    mostrarMensaje(`${MENSAJES.ERROR_CREACION} (${resultadoSeguro(r.error).error.mensaje})`, "error");
+                    if (["VALIDACION", "NO_AUTORIZADO", "CONFIGURACION"].includes(r.error.codigo)) {
+                        try { servicios.publicacionFallidaDefinitivamente?.(); } catch { /* solo limpia la clave local de intención */ }
+                        limpiarIntentoIndeterminado(); creacionPendiente = false;
+                    } else {
+                        guardarIntentoIndeterminado(intentoActual.datos, contextoStorage, capturaFormulario, seleccionFotografia);
+                    }
                     return;
                 }
                 if (!validarArticulo(r.datos, contextoStorage) || !camposPublicacionCoinciden(r.datos, preparado.datos)) {
-                    publicacionIndeterminada = true;
-                    mostrarMensaje(MENSAJES.RESPUESTA_INVALIDA + " El resultado requiere reconciliación antes de reintentar.", "error"); return;
+                    guardarIntentoIndeterminado(intentoActual.datos, contextoStorage, capturaFormulario, seleccionFotografia);
+                    mostrarMensaje(`${MENSAJES.ERROR_VALIDACION_RESPUESTA} Comprueba el mismo envío antes de iniciar otro.`, "error"); return;
                 }
-                creacionPendiente = false;
-                mostrarMensaje(formularioVisibleCoincide(capturaFormulario)
-                    && (!seleccionFotografia || imagenesControl?.esSeleccionActual?.(seleccionFotografia) === true)
-                    ? "Respuesta válida del servicio de prueba. Revisa los datos antes de continuar."
-                    : "La respuesta corresponde al envío anterior. Tus cambios siguen en el formulario.", "info");
+                confirmarCreacion(r, intentoActual);
             } catch (error) {
                 if (desmontado || operacion !== generacion) return;
                 if (error?.name === "AbortError" || error?.name === "TimeoutError") {
                     if (error?.name === "TimeoutError") abortador?.abort();
-                    if (creacionPendiente) publicacionIndeterminada = true;
-                    mostrarMensaje("La espera terminó. El servicio pudo haber recibido la publicación; comprueba su estado antes de reintentar. Tus datos siguen en el formulario.", "error");
+                    if (creacionPendiente) guardarIntentoIndeterminado(intentoActual.datos, contextoStorage, capturaFormulario, seleccionFotografia);
+                    mostrarMensaje("La espera terminó. El servicio pudo haber recibido la publicación; comprueba el mismo envío antes de iniciar otro. Tus datos siguen en el formulario.", "error");
                     return;
                 }
-                if (creacionPendiente) publicacionIndeterminada = true;
-                mostrarMensaje(`${resultadoSeguro(error).error.mensaje} El resultado requiere reconciliación con el servicio antes de volver a enviar.`, "error");
+                if (creacionPendiente) guardarIntentoIndeterminado(intentoActual.datos, contextoStorage, capturaFormulario, seleccionFotografia);
+                mostrarMensaje(`${resultadoSeguro(error).error.mensaje} Comprueba el mismo envío antes de iniciar otro.`, "error");
             } finally {
                 if (!desmontado && operacion === generacion) {
                     enCurso = false;
@@ -405,7 +442,37 @@
             }
         }
 
+        async function reconciliarPublicacion() {
+            if (desmontado || enCurso || publicacionConfirmada || !publicacionIndeterminada || !intentoPendiente
+                || typeof servicios.crearPublicacion !== "function") return;
+            const intento = intentoPendiente;
+            enCurso = true; const operacion = ++generacion; abortador = new AbortController();
+            btnReconciliar.disabled = true; btnReconciliar.setAttribute("aria-busy", "true");
+            mostrarMensaje("Comprobando el envío anterior con la misma clave, fotografía y datos…", "info");
+            try {
+                const r = await esperarConLimite(() => servicios.crearPublicacion(intento.datos, { signal: abortador.signal }), abortador.signal, timeoutMs);
+                if (desmontado || operacion !== generacion) return;
+                if (confirmarCreacion(r, intento)) return;
+                if (respuestaValida(r) && !r.ok && ["VALIDACION", "NO_AUTORIZADO", "CONFIGURACION"].includes(r.error.codigo)) {
+                    try { servicios.publicacionFallidaDefinitivamente?.(); } catch { /* solo limpia la clave local de intención */ }
+                    limpiarIntentoIndeterminado(); creacionPendiente = false;
+                    mostrarMensaje(`${resultadoSeguro(r.error).error.mensaje} Puedes corregir el formulario y enviar una nueva operación.`, "error");
+                } else {
+                    mostrarMensaje("Aún no se pudo confirmar el envío. Conservamos el intento original; puedes volver a comprobarlo.", "error");
+                }
+            } catch {
+                if (!desmontado && operacion === generacion) mostrarMensaje("La comprobación no terminó. Conservamos el mismo intento para reintentar.", "error");
+            } finally {
+                if (!desmontado && operacion === generacion) {
+                    enCurso = false; abortador = null;
+                    if (btnReconciliar && publicacionIndeterminada) { btnReconciliar.disabled = false; btnReconciliar.removeAttribute("aria-busy"); }
+                    btn.disabled = publicacionIndeterminada;
+                }
+            }
+        }
+
         registrar(btn, "click", publicar);
+        registrar(btnReconciliar, "click", reconciliarPublicacion);
         for (const [campo, config] of campos) registrar(campo, "input", () => {
             if (campo.getAttribute("aria-invalid") !== "true") return;
             const mensajeAnterior = config.error.textContent;
@@ -420,16 +487,46 @@
             mostrarMensaje("Campo corregido. Puedes revisar los datos antes de continuar.", "info");
         });
 
-        const aplicarBorradorValidado = borrador => {
-            if (desmontado || enCurso || !borrador || typeof borrador !== "object" || Array.isArray(borrador)
-                || Object.keys(borrador).length !== 2 || !Object.hasOwn(borrador, "titulo") || !Object.hasOwn(borrador, "descripcion")
+        const aplicarBorradorValidado = (borrador, { confirmado = false, valoresEsperados = null } = {}) => {
+            if (desmontado || enCurso || !borrador || typeof borrador !== "object" || Array.isArray(borrador)) return false;
+            const claves = Object.keys(borrador).sort().join(",");
+            const borradorBasico = claves === "descripcion,titulo";
+            const borradorCompleto = claves === "campusId,campusNombre,categoriaId,categoriaNombre,condicion,descripcion,precioCentimos,titulo"
+                && typeof borrador.categoriaId === "string" && UUID.test(borrador.categoriaId)
+                && typeof borrador.campusId === "string" && UUID.test(borrador.campusId)
+                && typeof borrador.categoriaNombre === "string" && !!borrador.categoriaNombre.trim() && Array.from(borrador.categoriaNombre).length <= 150
+                && typeof borrador.campusNombre === "string" && !!borrador.campusNombre.trim() && Array.from(borrador.campusNombre).length <= 150
+                && Number.isSafeInteger(borrador.precioCentimos) && borrador.precioCentimos > 0
+                && CONDICIONES.has(borrador.condicion)
+                && Array.from(categoria.options || []).some(o => o.value.toLowerCase() === borrador.categoriaId.toLowerCase() && o.value)
+                && Array.from(campus.options || []).some(o => o.value.toLowerCase() === borrador.campusId.toLowerCase() && o.value);
+            if ((!borradorBasico && !borradorCompleto)
                 || typeof borrador.titulo !== "string" || typeof borrador.descripcion !== "string"
-                || !borrador.titulo.trim() || borrador.titulo.length > 100
-                || !borrador.descripcion.trim() || borrador.descripcion.length > 1000) return false;
+                || !borrador.titulo.trim() || Array.from(borrador.titulo).length > 100
+                || !borrador.descripcion.trim() || Array.from(borrador.descripcion).length > 1000
+                || /[\u0000-\u001f\u007f]/.test(borrador.titulo + borrador.descripcion)) return false;
+            const archivo = documento.getElementById("input-fotografia");
+            const camposActuales = [titulo, descripcion, categoria, condicion, precio, campus];
+            if (confirmado) {
+                if (!Array.isArray(valoresEsperados) || valoresEsperados.length !== camposActuales.length
+                    || camposActuales.some((campo, i) => campo?.value !== valoresEsperados[i])) return false;
+            } else if (camposActuales.some(campo => campo?.value?.trim())
+                || (archivo?.files?.length ?? 0) > 0) return false;
+            const anteriores = camposActuales.map(campo => campo.value);
             titulo.value = borrador.titulo;
             descripcion.value = borrador.descripcion;
-            validarCampo(titulo);
-            validarCampo(descripcion);
+            if (borradorCompleto) {
+                categoria.value = borrador.categoriaId;
+                condicion.value = borrador.condicion;
+                precio.value = `${Math.floor(borrador.precioCentimos / 100)}.${String(borrador.precioCentimos % 100).padStart(2, "0")}`;
+                campus.value = borrador.campusId;
+            }
+            const camposDelBorrador = borradorCompleto
+                ? [titulo, descripcion, categoria, condicion, precio, campus] : [titulo, descripcion];
+            if (camposDelBorrador.some(campo => !validarCampo(campo))) {
+                camposActuales.forEach((campo, i) => { campo.value = anteriores[i]; });
+                return false;
+            }
             mostrarMensaje("Borrador cargado para revisión. Revisa los datos y confirma la publicación.", "info");
             titulo.focus();
             return true;
@@ -440,16 +537,22 @@
             try {
                 const desuscribir = observarCambioIdentidad(() => {
                     if (desmontado) return;
-                    if (creacionPendiente) publicacionIndeterminada = true;
                     generacion++;
                     abortador?.abort();
                     enCurso = false;
                     abortador = null;
+                    creacionPendiente = false;
+                    publicacionConfirmada = false;
+                    limpiarIntentoIndeterminado();
+                    for (const campo of [titulo, descripcion, categoria, condicion, precio, campus]) {
+                        if (!campo) continue;
+                        if (campo.tagName === "SELECT") campo.selectedIndex = 0;
+                        else campo.value = "";
+                    }
+                    documento.getElementById("retirar-fotografia")?.click?.();
                     if (restaurarBoton) restaurarBoton();
-                    if (publicacionIndeterminada) btn.disabled = true;
-                    mostrarMensaje(publicacionIndeterminada
-                        ? "Cambió la sesión durante una publicación. Comprueba el resultado con el servicio autorizado antes de continuar."
-                        : "Cambió la sesión. Se canceló la operación; vuelve a verificar tu perfil vendedor.", "error");
+                    btn.disabled = false;
+                    mostrarMensaje("Cambió la sesión. Se canceló la operación y se limpiaron los datos de la sesión anterior; verifica tu perfil vendedor.", "error");
                 });
                 if (typeof desuscribir === "function") {
                     observadorIdentidadListo = true;
@@ -462,7 +565,6 @@
                 btn.disabled = true;
             }
         }
-        limpiezas.push(montarInterfazIA(documento, validarFormulario, () => enCurso || desmontado));
         const control = {
             publicar,
             aplicarBorradorValidado,
@@ -582,9 +684,4 @@
     }
 
     global.CampusLoopPublicaciones = Object.freeze({ crearControladorPublicaciones, validarArticulo, validarDtoPublicacion });
-    if (global.document) global.document.addEventListener("DOMContentLoaded", () => {
-        const dependencias = global.CampusLoopPublicacionesDependencias || {};
-        const controlador = crearControladorPublicaciones({ documento: global.document, imagenes: global.CampusLoopImagenes, ...dependencias });
-        global.campusLoopPublicaciones = controlador;
-    }, { once: true });
 })(typeof window === "undefined" ? globalThis : window);

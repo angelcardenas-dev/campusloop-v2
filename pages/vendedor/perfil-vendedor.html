@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Perfil de vendedor y publicaciones disponibles en CampusLoop.">
+  <title>Perfil de vendedor — CampusLoop</title>
+  <link rel="icon" href="/assets/icons/campus-32.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module" src="/js/agente-montaje.js"></script>
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+  <script type="module" src="/js/perfil-vendedor.js"></script>
+</head>
+<body class="seller-page auth-route-pending">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <div class="home-header-band">
+    <header class="home-header home-screen-header page-width">
+      <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+      <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+        <a href="/pages/marketplace/inicio.html">Inicio</a>
+        <a href="/pages/marketplace/explorar.html" aria-current="page">Explorar</a>
+        <a href="/pages/marketplace/publicar.html">Publicar</a>
+        <a href="/pages/reservas/reservas.html">Reservas</a>
+      </nav>
+      <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+      <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+        <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+        <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+        <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+      </form>
+  <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+    </header>
+  </div>
+  <div class="seller-viewport" role="region" aria-label="Perfil de vendedor" tabindex="0">
+    <main id="contenido" class="seller-main page-width" tabindex="-1">
+      <div class="seller-heading">
+        <h1>Perfil de vendedor</h1>
+        <p>Información pública del vendedor y sus artículos disponibles.</p>
+      </div>
+      <p id="seller-status" class="alert" role="status" aria-live="polite" aria-atomic="true">Cargando perfil…</p>
+      <div id="seller-error" class="alert" role="alert" hidden></div>
+      <button id="seller-retry" class="button button-outline" type="button" hidden>Reintentar</button>
+      <section id="seller-profile" class="panel seller-profile" aria-labelledby="seller-name" hidden>
+        <div class="seller-profile-identity">
+          <img class="seller-photo" src="/assets/icons/usuarios.svg" width="72" height="72" alt="">
+          <div class="seller-info">
+            <h2 id="seller-name"></h2>
+            <p id="seller-campus"></p>
+            <span id="seller-active" class="status status-active">Vendedor activo</span>
+            <p id="seller-reputation" class="seller-profile-rating"></p>
+          </div>
+        </div>
+        <button id="seller-contact" class="button button-primary seller-contact" type="button" disabled>Contactar por una publicación</button>
+        <p id="seller-action-status" class="alert" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+      </section>
+      <section class="seller-listings" aria-labelledby="seller-listings-title">
+        <h2 class="seller-section-title" id="seller-listings-title">Publicaciones</h2>
+        <p id="seller-listings-status" role="status" aria-live="polite">Cargando publicaciones…</p>
+        <div class="seller-products" id="seller-products"></div>
+      </section>
+    </main>
+  </div>
+  <nav class="home-bottom seller-bottom" aria-label="Navegación móvil">
+    <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt="">Inicio</a>
+    <a href="/pages/marketplace/explorar.html" aria-current="location"><img src="/assets/icons/explorar.svg" width="24" height="24" alt="">Explorar</a>
+    <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt="">Publicar</a>
+    <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt="">Reservas</a>
+  </nav>
+<script type="module" src="/js/notificaciones-ui.js"></script></body>
+</html>

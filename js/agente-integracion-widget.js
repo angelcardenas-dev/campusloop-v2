@@ -11,8 +11,8 @@ const MENSAJES = Object.freeze({
   AGENTE_DESHABILITADO: 'El agente todavía no está disponible.',
   CONFIGURACION: 'El acceso todavía no está configurado para el agente.',
   LIMITE: 'Se alcanzó el límite de solicitudes. Espera antes de volver a intentar.',
-  RED: 'No se pudo conectar con el servicio. Tu texto sigue disponible.',
-  SERVIDOR: 'No se pudo completar la solicitud. Tu texto sigue disponible.',
+  RED: 'No se pudo conectar con el servicio. Puedes reintentar desde tu mensaje.',
+  SERVIDOR: 'No se pudo completar la solicitud. Puedes reintentar desde tu mensaje.',
 });
 const errorSeguro = codigo => Object.hasOwn(MENSAJES, codigo) ? MENSAJES[codigo] : MENSAJES.SERVIDOR;
 const identidadValida = r => r?.ok === true && r.error === null && r.datos
@@ -22,9 +22,14 @@ const identidadValida = r => r?.ok === true && r.error === null && r.datos
   && UUID.test(r.datos.id) && UUID.test(r.datos.sesionId);
 const huella = datos => `${datos.id.toLowerCase()}:${datos.sesionId.toLowerCase()}`;
 const borradorValido = b => b && typeof b === 'object' && !Array.isArray(b)
-  && Object.keys(b).sort().join(',') === 'descripcion,titulo'
+  && Object.keys(b).sort().join(',') === 'campusId,campusNombre,categoriaId,categoriaNombre,condicion,descripcion,precioCentimos,titulo'
   && typeof b.titulo === 'string' && b.titulo.trim() && b.titulo.length <= 100
-  && typeof b.descripcion === 'string' && b.descripcion.trim() && b.descripcion.length <= 1000;
+  && typeof b.descripcion === 'string' && b.descripcion.trim() && b.descripcion.length <= 1000
+  && UUID.test(b.categoriaId) && UUID.test(b.campusId)
+  && typeof b.categoriaNombre === 'string' && b.categoriaNombre.trim() && Array.from(b.categoriaNombre).length <= 150
+  && typeof b.campusNombre === 'string' && b.campusNombre.trim() && Array.from(b.campusNombre).length <= 150
+  && Number.isSafeInteger(b.precioCentimos) && b.precioCentimos > 0
+  && ['nuevo', 'como_nuevo', 'buen_estado', 'usado'].includes(b.condicion);
 
 function esperar(promesa, signal) {
   return new Promise((resolve, reject) => {
@@ -41,6 +46,8 @@ function esperar(promesa, signal) {
 // Puerto offline: el cliente D3 recibe su proveedor de token por separado.
 // Ninguna dependencia de aquí lee Storage, sesiones crudas ni credenciales.
 export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
+  obtenerContexto = () => [], prepararMensaje = mensaje => mensaje,
+  alCambiarEstado, alLimpiarEstado, identidadInicial = null,
   timeoutMs = 20000 } = {}) {
   if (typeof widget?.escucharEnvios !== 'function' || typeof widget?.presentarSalida !== 'function'
     || typeof widget?.finalizarSolicitud !== 'function' || typeof widget?.limpiarSesionAgente !== 'function'
@@ -52,7 +59,9 @@ export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
   const escucharCierre = fuenteAuth.escucharCierreSesionLocal;
   if (typeof verificar !== 'function' || typeof escuchar !== 'function'
     || typeof escucharCierre !== 'function') throw new TypeError('Identidad no disponible.');
-  let viva = true, turno = 0, controlador = null, identidadVista = null, generacionSesion = 0;
+  let viva = true, turno = 0, controlador = null,
+    identidadVista = identidadValida({ ok: true, error: null, datos: identidadInicial }) ? huella(identidadInicial) : null,
+    generacionSesion = 0, turnoAuth = 0;
   const accionesBorrador = new Set();
   let canceladaPorTiempo = false;
   function cancelar() {
@@ -65,12 +74,33 @@ export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
     if (!viva) return;
     cancelar(); generacionSesion++; identidadVista = null;
     for (const accion of accionesBorrador) accion.abort();
+    try { alLimpiarEstado?.(); } catch { /* El borrado local es defensivo. */ }
     widget.limpiarSesionAgente?.();
     widget.finalizarSolicitud(mensaje);
   }
+  function reconciliarEventoAuth() {
+    const revision = ++turnoAuth;
+    queueMicrotask(async () => {
+      if (!viva || revision !== turnoAuth) return;
+      let respuesta;
+      try { respuesta = await verificar({ verificarSesionMemoria: true }); }
+      catch { respuesta = null; }
+      if (!viva || revision !== turnoAuth) return;
+      if (!identidadValida(respuesta)) {
+        if (identidadVista !== null) invalidar(MENSAJES.NO_AUTORIZADO);
+        return;
+      }
+      const actual = huella(respuesta.datos);
+      if (identidadVista === null) { identidadVista = actual; return; }
+      if (actual !== identidadVista) {
+        invalidar('La sesión cambió. Comprueba tu identidad antes de continuar.');
+        identidadVista = actual;
+      }
+    });
+  }
   let dejarAuth = null, dejarCierre = null, dejarCancelacion = null;
   try {
-    dejarAuth = escuchar(invalidar);
+    dejarAuth = escuchar(reconciliarEventoAuth);
     dejarCierre = escucharCierre(invalidar);
     dejarCancelacion = widget.escucharCancelacion?.(cancelar);
     if (typeof dejarAuth !== 'function' || typeof dejarCierre !== 'function'
@@ -135,7 +165,14 @@ export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
       if (!vigente()) return;
       // contexto siempre vacío: ni historial ni memoria ni reservas se reenvían al modelo.
       fase = 'servicio';
-      const respuesta = await esperar(cliente.solicitar({ mensaje, contexto: [], signal: abortador.signal }), abortador.signal);
+      const historial = obtenerContexto(mensaje);
+      const contexto = Array.isArray(historial) ? historial.filter(item => item && typeof item === 'object'
+        && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string'
+        && item.content.trim() && Array.from(item.content).length <= 2000).slice(-8) : [];
+      const preparado = prepararMensaje(mensaje);
+      const mensajeServicio = typeof preparado === 'string' && preparado.trim()
+        && Array.from(preparado).length <= 2000 ? preparado : mensaje;
+      const respuesta = await esperar(cliente.solicitar({ mensaje: mensajeServicio, contexto, signal: abortador.signal }), abortador.signal);
       if (!vigente()) return;
       if (respuesta?.ok !== true || respuesta.error !== null || !validarResultado(respuesta.datos)) {
         const codigo = respuesta?.ok === false && respuesta.datos === null ? respuesta.error?.codigo : 'SERVIDOR';
@@ -154,7 +191,9 @@ export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
         ? accionBorrador(identidad, generacionSesion) : undefined)) {
         finalizar(MENSAJES.SERVIDOR); return;
       }
+      try { alCambiarEstado?.(widget.obtenerEstadoConversacion?.()); } catch { /* La conversación del navegador es temporal. */ }
       finalizar('Respuesta recibida. Comprueba su contenido antes de actuar.', mensaje);
+      if (vigente()) widget.establecerDisponibilidad?.('Disponible');
     } catch {
       if (viva && actual === turno) {
         const aviso = canceladaPorTiempo ? MENSAJES.TIEMPO_AGOTADO
@@ -178,7 +217,7 @@ export function conectarClienteWidget({ widget, cliente, auth, aplicarBorrador,
     cancelar(); generacionSesion++; identidadVista = null;
     for (const accion of accionesBorrador) accion.abort();
     widget.limpiarSesionAgente?.();
-    widget.finalizarSolicitud('Integración desconectada. Puedes seguir escribiendo localmente.');
+    widget.finalizarSolicitud('Servicio no disponible. Puedes reintentar más tarde.');
     viva = false; dejarEnvio?.(); dejarCancelacion?.();
     if (typeof dejarAuth === 'function') dejarAuth();
     if (typeof dejarCierre === 'function') dejarCierre();

@@ -57,6 +57,22 @@ export async function iniciarMiConversacion(articuloId, opciones = {}) {
       && esId(fila.vendedorId) && fila.vendedorId !== actor));
 }
 
+export async function consultarInterlocutor(conversacionId, { actorEsperado } = {}) {
+  if (!esId(actorEsperado)) return fallo('NO_AUTORIZADO');
+  if (!esId(conversacionId)) return fallo('VALIDACION');
+  return conCuenta(async (cliente, actor) => {
+    if (actor.toLowerCase() !== actorEsperado.toLowerCase()) return fallo('NO_AUTORIZADO');
+    const { data, error, status } = await cliente.rpc('consultar_interlocutor_tb4', {
+      p_conversacion_id: conversacionId, p_actor_esperado: actorEsperado,
+    });
+    if (error) return errorServicio(error, status);
+    if (!esId(data?.id) || data.id === actor ||
+      (data.nombreVisible !== null && (typeof data.nombreVisible !== 'string' || data.nombreVisible.length > 100)) ||
+      (data.campusId !== null && !esId(data.campusId))) return fallo('SERVIDOR');
+    return exito({ id: data.id, nombreVisible: data.nombreVisible, campusId: data.campusId });
+  });
+}
+
 export async function enviarMiMensaje({ conversacionId, mensajeId, texto } = {}, opciones = {}) {
   const actorEsperado = opciones?.actorEsperado;
   if (!esId(actorEsperado)) return fallo('NO_AUTORIZADO');
@@ -70,6 +86,44 @@ export async function enviarMiMensaje({ conversacionId, mensajeId, texto } = {},
   }, fila => fila?.id === mensajeId.toLowerCase() && fila.conversacionId === conversacionId.toLowerCase()
     && fila.remitenteId === actor && fila.texto === contenido
     && Number.isSafeInteger(fila.posicion) && fila.posicion > 0));
+}
+
+export async function consultarMisMensajesNoLeidos({ signal } = {}) {
+  if (signal?.aborted) return fallo('RED');
+  return conCuenta(async (cliente, actor) => {
+    if (signal?.aborted) return fallo('RED');
+    const resultado = await cliente.rpc('consultar_mis_mensajes_no_leidos', { p_actor_esperado: actor });
+    if (signal?.aborted) return fallo('RED');
+    if (resultado.error) return errorServicio(resultado.error, resultado.status);
+    if (!Array.isArray(resultado.data) || resultado.data.length > 100
+      || resultado.data.some(item => !esId(item?.conversacionId)
+        || !Number.isSafeInteger(item?.cantidad) || item.cantidad < 1
+        || !Number.isSafeInteger(item?.ultimaPosicion) || item.ultimaPosicion < 1)) return fallo('SERVIDOR');
+    const ids = new Set();
+    const datos = resultado.data.map(item => {
+      const id = item.conversacionId.toLowerCase();
+      if (ids.has(id)) return null;
+      ids.add(id);
+      return { conversacionId: id, cantidad: item.cantidad, ultimaPosicion: item.ultimaPosicion };
+    });
+    return datos.every(Boolean) ? exito(datos) : fallo('SERVIDOR');
+  });
+}
+
+export async function marcarMisMensajesLeidos(conversacionId, { actorEsperado } = {}) {
+  if (!esId(actorEsperado)) return fallo('NO_AUTORIZADO');
+  if (!esId(conversacionId)) return fallo('VALIDACION');
+  return conCuenta(async (cliente, actor) => {
+    if (actor.toLowerCase() !== actorEsperado.toLowerCase()) return fallo('NO_AUTORIZADO');
+    const resultado = await cliente.rpc('marcar_mis_mensajes_leidos', {
+      p_conversacion_id: conversacionId, p_actor_esperado: actorEsperado,
+    });
+    if (resultado.error) return errorServicio(resultado.error, resultado.status);
+    const fila = resultado.data;
+    return fila?.conversacionId === conversacionId.toLowerCase()
+      && Number.isSafeInteger(fila.leidoHasta) && fila.leidoHasta >= 0
+      ? exito({ conversacionId: fila.conversacionId, leidoHasta: fila.leidoHasta }) : fallo('SERVIDOR');
+  });
 }
 
 function paginaValida(limite, cursor) {

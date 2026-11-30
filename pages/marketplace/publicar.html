@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusLoop - Publicar artículo</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/agente.css">
+    <script type="module" src="/js/agente-montaje.js"></script>
+    <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+</head>
+<body class="activate-page-bg matias-page publish-page auth-route-pending">
+
+    <!-- HEADER GLOBAL -->
+    <div class="home-header-band">
+      <header class="home-header home-screen-header page-width">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+          <a href="/pages/marketplace/inicio.html">Inicio</a>
+          <a href="/pages/marketplace/explorar.html">Explorar</a>
+          <a href="/pages/marketplace/publicar.html" aria-current="page">Publicar</a>
+          <a href="/pages/reservas/reservas.html">Reservas</a>
+        </nav>
+        <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+        <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+          <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+          <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+          <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+        </form>
+    <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+      </header>
+    </div>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="publish-container page-width">
+        
+        <div class="publish-header">
+            <h1>Publicar artículo</h1>
+            <p>Completa los datos de tu artículo. Esta sección requiere un perfil vendedor activo.</p>
+        </div>
+
+        <p id="publicar-acceso" role="status">Comprobando tu perfil vendedor…</p><button id="publicar-acceso-reintentar" type="button" class="button button-outline" hidden>Reintentar</button><div class="publish-layout" hidden>
+            <!-- COLUMNA IZQUIERDA: FORMULARIO ÚNICO -->
+            <div class="publish-form-area">
+                <div class="publish-card-single">
+                    <!-- 1. Fotos -->
+                    <h2>1. Fotos del artículo</h2>
+                    <div class="form-group publish-photo-upload">
+                        <strong>Sube una imagen</strong><p>Haz clic o arrastra tu fotografía aquí.</p>
+                        <input type="file" id="input-fotografia" class="visually-hidden" aria-label="Seleccionar fotografía" accept="image/jpeg,image/png,image/webp" aria-describedby="ayuda-fotografia error-fotografia" aria-invalid="false">
+                        <span id="ayuda-fotografia" class="helper-text">JPEG, PNG o WebP. Máximo 2 MiB por fotografía.</span>
+                        <p id="error-fotografia" class="publish-field-error" role="status" aria-live="polite" hidden></p>
+                        <img id="vista-fotografia" class="main-photo" alt="Previsualización de la fotografía del artículo" hidden>
+                        <button type="button" id="retirar-fotografia" class="btn-secondary" disabled aria-label="Retirar fotografía" title="Retirar fotografía">×</button>
+                        <p id="mensaje-fotografia" class="helper-text" role="status" aria-live="polite">Selecciona una fotografía para previsualizarla.</p>
+                    </div>
+
+                    <!-- 2. Información -->
+                    <h2 class="mt-2">2. Información del artículo</h2>
+                    <div class="form-group">
+                        <label for="input-titulo">Título del artículo</label>
+                        <input type="text" id="input-titulo" maxlength="100" aria-invalid="false" aria-describedby="error-titulo">
+                        <p id="error-titulo" class="publish-field-error" hidden></p>
+                    </div>
+                    <div class="form-group">
+                        <label for="input-categoria">Categoría</label>
+                        <select id="input-categoria" required aria-invalid="false" aria-describedby="estado-catalogos error-categoria">
+                            <option value="">Selecciona una categoría</option>
+                        </select>
+                        <p id="error-categoria" class="publish-field-error" hidden></p>
+                    </div>
+                    <div class="form-group">
+                        <label for="input-precio">Precio (S/)</label>
+                        <input type="text" id="input-precio" inputmode="decimal" autocomplete="off" placeholder="0,00" required aria-invalid="false" aria-describedby="ayuda-precio error-precio">
+                        <span id="ayuda-precio" class="helper-text">Ingresa un importe positivo en soles, con hasta dos decimales.</span>
+                        <p id="error-precio" class="publish-field-error" hidden></p>
+                    </div>
+                    <div class="form-group">
+                        <label for="input-condicion">Condición del artículo</label>
+                        <select id="input-condicion" required aria-invalid="false" aria-describedby="error-condicion">
+                            <option value="">Selecciona la condición</option>
+                            <option value="nuevo">Nuevo</option>
+                            <option value="como_nuevo">Como nuevo</option>
+                            <option value="buen_estado">Buen estado</option>
+                            <option value="usado">Usado</option>
+                        </select>
+                        <p id="error-condicion" class="publish-field-error" hidden></p>
+                    </div>
+                    <p class="helper-text">El servicio autorizado determina el estado inicial de la publicación.</p>
+
+                    <!-- 3. Descripción -->
+                    <h2 class="mt-2">3. Descripción</h2>
+                    <div class="form-group">
+                        <label for="input-descripcion">Describe tu artículo</label>
+                        <textarea id="input-descripcion" rows="4" class="text-gray textarea-custom" maxlength="1000" aria-invalid="false" aria-describedby="descripcion-ayuda error-descripcion"></textarea>
+                        <p id="error-descripcion" class="publish-field-error" hidden></p>
+                        <span id="descripcion-ayuda" class="helper-text">Máximo 1000 caracteres</span>
+                    </div>
+
+                    <!-- 4. Ubicación -->
+                    <h2 class="mt-2">4. Ubicación y disponibilidad</h2>
+                    <div class="form-group">
+                        <label for="input-campus">Campus del vendedor</label>
+                        <select id="input-campus" required aria-invalid="false" aria-describedby="estado-catalogos error-campus">
+                            <option value="">Selecciona un campus</option>
+                        </select>
+                        <p id="error-campus" class="publish-field-error" hidden></p>
+                    </div>
+                    <p class="helper-text">No se cambia el estado del artículo desde este formulario.</p>
+                    <p id="estado-catalogos" class="helper-text" role="status" aria-live="polite">Cargando categorías y campus…</p>
+
+                    <!-- Contenedor para mensajes de error/éxito-->
+                    <div id="mensaje-formulario" class="msj-dinamico" role="status" aria-live="polite"></div>
+
+                    <!-- Botones -->
+                    <div class="publish-actions mt-2">
+                        <button type="button" class="btn-primary" id="btn-publicar" aria-describedby="estado-publicacion">Publicar artículo</button>
+                        <button type="button" class="btn-secondary" id="btn-reconciliar-publicacion" hidden>Reintentar envío</button>
+                    </div>
+                    <p id="estado-publicacion" class="helper-text">Revisa los datos antes de publicar.</p>
+                </div>
+            </div>
+
+
+            <!-- Asistencia IA pendiente; no se presenta una simulación como resultado real. -->
+            <aside class="publish-sidebar" hidden>
+                <div class="ai-card">
+                    <h3>Asistencia para publicaciones</h3>
+                    <p>Mejora el texto de tu artículo y decide si quieres utilizar la sugerencia. La IA nunca publica por ti.</p>
+                    <button type="button" id="mejorar-descripcion-ia" class="btn-secondary" disabled>Mejorar descripción con IA</button>
+                    <p id="estado-descripcion-ia" role="status" aria-live="polite">La IA no está habilitada en este despliegue.</p>
+                    <div id="propuesta-descripcion-ia" hidden>
+                        <label for="texto-descripcion-ia">Sugerencia editable</label>
+                        <textarea id="texto-descripcion-ia" rows="6" maxlength="1000"></textarea>
+                        <div class="publish-actions">
+                            <button type="button" id="aceptar-descripcion-ia" class="btn-primary">Usar descripción revisada</button>
+                            <button type="button" id="descartar-descripcion-ia" class="btn-secondary">Descartar</button>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </main>
+    <section id="publicar-confirmacion" class="publish-success-wrapper page-width"
+        aria-labelledby="publicar-confirmacion-titulo" aria-live="polite" tabindex="-1" hidden>
+        <div class="publish-success-area">
+            <div class="success-alert" role="status">
+                <strong id="publicar-confirmacion-titulo">Artículo publicado</strong>
+                <span>El servicio confirmó que tu publicación está disponible para la comunidad.</span>
+            </div>
+            <a href="/pages/marketplace/explorar.html" class="btn-primary btn-inline">Explorar artículos</a>
+            <a href="/pages/marketplace/mis-publicaciones.html" class="btn-secondary btn-inline">Ver mis publicaciones</a>
+            <button type="button" id="publicar-otro-articulo" class="btn-secondary btn-inline">Publicar otro artículo</button>
+        </div>
+    </section>
+
+    <!-- BARRA DE NAVEGACIÓN MÓVIL -->
+    <nav class="home-bottom home-screen-bottom" aria-label="Navegación móvil">
+        <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt=""><span>Inicio</span></a>
+        <a href="/pages/marketplace/explorar.html"><img src="/assets/icons/explorar.svg" width="24" height="24" alt=""><span>Explorar</span></a>
+        <a href="/pages/marketplace/publicar.html" aria-current="page"><img src="/assets/icons/publicar.svg" width="24" height="24" alt=""><span>Publicar</span></a>
+        <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt=""><span>Reservas</span></a>
+    </nav>
+
+    <script src="/js/imagenes.js"></script>
+    <script src="/js/publicaciones.js"></script>
+    <script type="module" src="/js/publicar-integracion.js"></script>
+    <script type="module" src="/js/notificaciones-ui.js"></script>
+    <script type="module" src="/js/publicar-ia.js"></script>
+
+</body>
+</html>

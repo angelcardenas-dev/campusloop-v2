@@ -1,13 +1,29 @@
 [build]
-  command = "node scripts/preparar-netlify.mjs"
+  command = "node scripts/preparar-netlify.mjs --netlify"
   publish = "dist"
+
+[build.environment]
+  NPM_FLAGS = "--include=optional"
 
 [functions]
   directory = "netlify/functions"
 
+[functions."fotos-tb4"]
+  node_bundler = "esbuild"
+  external_node_modules = ["sharp"]
+  included_files = [
+    "node_modules/@img/sharp-linux-x64/**",
+    "node_modules/@img/sharp-libvips-linux-x64/**",
+  ]
+
 [[redirects]]
   from = "/api/agente"
   to = "/.netlify/functions/agente"
+  status = 200
+
+[[redirects]]
+  from = "/api/asistente"
+  to = "/.netlify/functions/asistente"
   status = 200
 
 [build.processing.html]

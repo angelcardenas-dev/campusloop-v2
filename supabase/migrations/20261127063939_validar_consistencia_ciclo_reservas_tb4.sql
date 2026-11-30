@@ -1,0 +1,1 @@
+ALTER TABLE public.reservas VALIDATE CONSTRAINT reservas_confirmacion_coherente;

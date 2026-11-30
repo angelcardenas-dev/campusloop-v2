@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Consulta y gestiona tus publicaciones en CampusLoop.">
+  <title>Mis publicaciones — CampusLoop</title>
+  <link rel="icon" href="/assets/icons/campus-32.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module" src="/js/agente-montaje.js"></script>
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+</head>
+<body class="mis-publicaciones-page auth-route-pending">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <div class="home-header-band">
+      <header class="home-header home-screen-header page-width">
+        <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+        <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+          <a href="/pages/marketplace/inicio.html">Inicio</a>
+          <a href="/pages/marketplace/explorar.html" >Explorar</a>
+          <a href="/pages/marketplace/publicar.html">Publicar</a>
+          <a href="/pages/reservas/reservas.html">Reservas</a>
+        </nav>
+        <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+        <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+          <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+          <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+          <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+        </form>
+    <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+      </header>
+    </div>
+  <main id="contenido" class="page-width mis-publicaciones" tabindex="-1">
+    <div class="mis-publicaciones-encabezado"><div><h1>Mis publicaciones</h1><p>Consulta, edita o retira tus artículos.</p></div><a class="button button-primary" href="/pages/marketplace/publicar.html">Publicar artículo</a></div>
+    <p id="publicaciones-estado" role="status" aria-live="polite">Comprobando tu sesión…</p>
+    <div id="publicaciones-lista" class="mis-publicaciones-lista"></div>
+    <button id="publicaciones-mas" class="button button-outline" type="button" hidden>Cargar más</button>
+    <button id="publicaciones-reintentar" class="button button-outline" type="button" hidden>Reintentar</button>
+  </main>
+  <script src="/js/imagenes.js"></script>
+  <script type="module" src="/js/mis-publicaciones.js"></script>
+<script type="module" src="/js/notificaciones-ui.js"></script></body>
+</html>

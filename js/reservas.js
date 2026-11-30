@@ -1,12 +1,12 @@
 import { obtenerClienteSupabase } from './supabase-cliente.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const CAMPOS = 'id,articulo_id,comprador_id,vendedor_id,conversacion_id,estado,lugar_publico_id,lugar_personalizado_nombre,lugar_referencia_publica,punto_propuesto_por,estado_punto,creado_en,actualizado_en,version,motivo_cierre,confirmada_compra_en,confirmada_venta_en';
+const CAMPOS = 'id,articulo_id,comprador_id,vendedor_id,conversacion_id,estado,lugar_publico_id,lugar_personalizado_nombre,lugar_referencia_publica,punto_propuesto_por,estado_punto,entrega_programada_en,entrega_aceptada_en,creado_en,actualizado_en,version,motivo_cierre,confirmada_compra_en,confirmada_venta_en';
 const MENSAJES = {
   VALIDACION: 'Revisa los datos de la reserva.',
   NO_AUTORIZADO: 'Inicia sesión con una cuenta registrada.',
   NO_ENCONTRADO: 'No encontramos el recurso solicitado.',
-  CONFLICTO: 'El artículo cambió o ya no está disponible. Vuelve a consultarlo.',
+  CONFLICTO: 'La reserva cambió. Actualizamos su estado para que puedas continuar.',
   RED: 'No pudimos conectar con el servicio de reservas.',
   LIMITE: 'Espera antes de intentarlo de nuevo.',
   SERVIDOR: 'No pudimos completar la operación de reserva.',
@@ -52,12 +52,14 @@ export async function crearMiReserva({ articuloId, versionArticulo } = {}, opcio
       p_articulo_id: articuloId, p_version_articulo: versionArticulo, p_actor_esperado: actorEsperado,
     });
     if (error) return errorReserva(error, status);
-    if (!esId(data?.id) || data.compradorId !== actor || data.articuloId !== articuloId.toLowerCase()
+    if (!esId(data?.id) || !esId(data?.conversacionId)
+      || data.compradorId !== actor || data.articuloId !== articuloId.toLowerCase()
       || !esId(data.vendedorId) || data.vendedorId === actor || data.estado !== 'pendiente' || data.version !== 1) {
       return fallo('SERVIDOR');
     }
-    const { id, vendedorId, estado, creadoEn, actualizadoEn, version } = data;
-    return exito({ id, articuloId: data.articuloId, compradorId: actor, vendedorId, estado, creadoEn, actualizadoEn, version });
+    const { id, vendedorId, conversacionId, estado, creadoEn, actualizadoEn, version } = data;
+    return exito({ id, articuloId: data.articuloId, compradorId: actor, vendedorId,
+      conversacionId, estado, creadoEn, actualizadoEn, version });
   });
 }
 
@@ -76,6 +78,7 @@ export function consultarMisReservas({ signal } = {}) {
       conversacionId: fila.conversacion_id, estado: fila.estado, version: fila.version,
       creadoEn: fila.creado_en, actualizadoEn: fila.actualizado_en,
       motivoCierre: fila.motivo_cierre, confirmadaCompraEn: fila.confirmada_compra_en, confirmadaVentaEn: fila.confirmada_venta_en,
+      entregaProgramadaEn: fila.entrega_programada_en, entregaAceptadaEn: fila.entrega_aceptada_en,
       puntoEncuentro: { lugarId: fila.lugar_publico_id, nombre: fila.lugar_personalizado_nombre,
         referencia: fila.lugar_referencia_publica, propuestoPor: fila.punto_propuesto_por, estado: fila.estado_punto },
     })));
@@ -124,6 +127,37 @@ export async function acordarLugarMiReserva({ id, versionEsperada, lugarId, acep
     });
     if (error) return errorReserva(error, status);
     return data?.id === id.toLowerCase() && data.lugarId === lugarId.toLowerCase() ? exito(data) : fallo('SERVIDOR');
+  });
+}
+
+export async function acordarEntregaMiReserva({ id, versionEsperada, lugarId = null,
+  lugarNombre = null, referencia = null, entregaEn = null, accion = 'proponer' } = {}, { actorEsperado } = {}) {
+  if (!esId(actorEsperado)) return fallo('NO_AUTORIZADO');
+  if (!esId(id) || !Number.isInteger(versionEsperada) || versionEsperada < 1
+    || versionEsperada > 2147483647
+    || !['proponer', 'modificar', 'contraproponer', 'aceptar', 'rechazar', 'retirar'].includes(accion)) return fallo('VALIDACION');
+  const sinCampos = lugarId === null && lugarNombre === null && referencia === null && entregaEn === null;
+  if (['aceptar', 'rechazar', 'retirar'].includes(accion) ? !sinCampos
+    : (esId(lugarId) === (typeof lugarNombre === 'string' && lugarNombre.trim().length >= 3))
+      || (lugarId !== null && referencia !== null)
+      || (lugarNombre !== null && (typeof referencia !== 'string' || !referencia.trim()))
+      || typeof entregaEn !== 'string' || !Number.isFinite(Date.parse(entregaEn))) return fallo('VALIDACION');
+  return conCuenta(async (sdk, actor) => {
+    if (actor.toLowerCase() !== actorEsperado.toLowerCase()) return fallo('NO_AUTORIZADO');
+    const { data, error, status } = await sdk.rpc('acordar_entrega_mi_reserva', {
+      p_id: id, p_version: versionEsperada, p_lugar_id: lugarId,
+      p_lugar_nombre: lugarNombre, p_referencia: referencia, p_entrega_en: entregaEn,
+      p_aceptar: accion === 'aceptar', p_actor_esperado: actorEsperado,
+    });
+    if (error) return errorReserva(error, status);
+    const resultado = { proponer: 'propuesta', modificar: 'modificada', contraproponer: 'contrapropuesta',
+      aceptar: 'aceptada', rechazar: 'rechazada', retirar: 'retirada' }[accion];
+    return data?.id === id.toLowerCase() && data.version === versionEsperada + 1
+      && data.estado === (accion === 'aceptar' ? 'confirmada' : 'pendiente')
+      && data.estadoPunto === (accion === 'aceptar' ? 'aceptado'
+        : ['rechazar', 'retirar'].includes(accion) ? 'sin_proponer' : 'propuesto')
+      && data.accion === resultado
+      ? exito(data) : fallo('SERVIDOR');
   });
 }
 

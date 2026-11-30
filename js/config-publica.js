@@ -8,6 +8,10 @@ export const CONFIGURACION_PUBLICA = Object.freeze({
   // Sin destino explícito, Supabase utiliza su Site URL configurado.
   appOrigin: '',
   authEmailRedirectTo: '',
+  demoRevisorEmail: '',
+  demoAcademica: false,
+  iaSugerenciasHabilitadas: false,
+  agenteHabilitado: false,
 });
 
 /* Funciones */

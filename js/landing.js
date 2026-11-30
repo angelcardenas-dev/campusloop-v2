@@ -1,112 +1,139 @@
-import { crearControladorCatalogo } from './catalogo.js';
+import { consultarCatalogo } from './articulos.js';
+import { consultarMiPerfil } from './perfiles.js';
+import { consultarMisReservas } from './reservas.js';
+import { consultarMisMensajesNoLeidos } from './mensajeria.js';
+import { obtenerUsuarioActual, escucharCambiosAuth } from './auth.js';
+import { cargarPresentacionMarketplace, crearTarjetaMarketplace, UUID_MARKETPLACE } from './marketplace-presentacion.js';
 
-/* Datos: Inicio (inicio.html), no la portada pública index.html. */
-const montajesInicio = new WeakMap();
-const PENDIENTE = 'Integración pendiente: estos artículos son ejemplos de Figma, no resultados de Supabase ni recomendaciones personalizadas.';
-const copiar = valor => JSON.parse(JSON.stringify(valor));
+const MENSAJES = Object.freeze({
+  VALIDACION: 'No se pudo validar la consulta.', NO_AUTORIZADO: 'Inicia sesión con una cuenta registrada para consultar tu actividad y el catálogo.',
+  RED: 'No se pudo conectar con CampusLoop. Puedes reintentar.', LIMITE: 'El servicio alcanzó su límite. Inténtalo más tarde.',
+  CONFIGURACION: 'El catálogo no está configurado para este despliegue.',
+  SERVIDOR: 'No se pudo completar la consulta. Puedes reintentar.', RESPUESTA_INVALIDA: 'El servicio devolvió datos incompatibles.',
+});
+const FILTROS_RECIENTES = Object.freeze({ busqueda: '', categorias: [], universidad: '', campus: '', estados: [], condiciones: [],
+  precioMinimoCentimos: null, precioMaximoCentimos: null, orden: 'recientes' });
 
-/* Funciones: reutiliza validación, contratos, abortos y plazos de Explorar.
-   Los adaptadores y la consulta solo pueden habilitarse en modo de prueba.
-   No se conoce aquí el DTO, orden REST, tamaño de página o IDs definitivos. */
-export function crearControladorInicio({ alCambiar = () => {}, ...dependencias } = {}) {
-  const presentar = estado => {
-    const resultado = copiar(estado);
-    if (resultado.estado === 'pendiente') resultado.mensaje = PENDIENTE;
-    if (resultado.estado === 'preparado') resultado.mensaje = 'Prueba offline preparada. Puedes consultar artículos sintéticos; no hay personalización real.';
-    if (resultado.estado === 'listo') resultado.mensaje = `Prueba offline: ${resultado.vistas.length} artículos en esta respuesta. Sin personalización ni total global confirmado.`;
-    if (resultado.estado === 'vacio') resultado.mensaje = 'Prueba offline: esta respuesta no contiene artículos. Puedes volver a consultar o ir a Explorar.';
-    return resultado;
-  };
-  const controlador = crearControladorCatalogo({ ...dependencias, alCambiar: estado => alCambiar(presentar(estado)) });
-  return {
-    obtenerEstado: () => presentar(controlador.obtenerEstado()),
-    preparar: () => controlador.preparar(),
-    // Recientes es una intención de UI existente, no un campo ni orden SQL.
-    consultar: async () => {
-      const resultado = await controlador.aplicar({ orden: 'recientes' });
-      return resultado ? presentar(resultado) : null;
-    },
-    desconectar: () => controlador.desconectar(),
-  };
-}
-
-/* Elementos: recibe únicamente la vista pública ya validada por el controlador. */
-function tarjetaInicio(documento, vista) {
-  const nodo = (tipo, clase, texto) => {
-    const e = documento.createElement(tipo); e.className = clase;
-    if (texto != null) e.textContent = texto;
-    return e;
-  };
-  const tarjeta = nodo('article', 'product-card home-product');
-  const media = nodo('div', 'product-card-media');
-  const sinFoto = () => nodo('div', 'home-photo-empty', 'Sin fotografía');
-  if (vista.foto) {
-    const foto = nodo('img', ''); foto.src = vista.foto.url; foto.alt = vista.foto.alt;
-    foto.loading = 'lazy'; foto.decoding = 'async'; foto.referrerPolicy = 'no-referrer';
-    foto.addEventListener('error', () => foto.replaceWith(sinFoto()), { once: true }); media.append(foto);
-  } else media.append(sinFoto());
-  if (vista.estadoTexto) media.append(nodo('span', `status ${vista.tono === 'positivo' ? 'status-available' : vista.tono === 'aviso' ? 'status-reserved' : ''}`, vista.estadoTexto));
-  const titulo = nodo('h3', 'product-card-title', vista.titulo); titulo.id = `home-live-${vista.id}`;
-  tarjeta.setAttribute('aria-labelledby', titulo.id); tarjeta.append(media, titulo);
-  for (const [clave, clase] of [['categoriaTexto', 'home-product-category'], ['ubicacionTexto', 'home-product-campus']]) {
-    if (vista[clave]) tarjeta.append(nodo('p', `product-card-meta ${clase}`, vista[clave]));
-  }
-  const entero = Math.floor(vista.precioCentimos / 100), decimal = vista.precioCentimos % 100;
-  tarjeta.append(nodo('p', 'product-card-price', `S/ ${new Intl.NumberFormat('es-PE').format(entero)}${decimal ? '.' + String(decimal).padStart(2, '0') : ''}`));
-  if (vista.vendedorTexto) tarjeta.append(nodo('p', 'home-product-seller', vista.vendedorTexto));
-  if (vista.detalle) {
-    const enlace = nodo('a', 'button button-primary', 'Ver detalle'); enlace.href = vista.detalle;
-    enlace.setAttribute('aria-label', `Ver detalle de ${vista.titulo}`); tarjeta.append(enlace);
-  } else {
-    const pendiente = nodo('span', 'button button-primary', 'Detalle pendiente'); pendiente.setAttribute('aria-disabled', 'true'); tarjeta.append(pendiente);
-  }
-  return tarjeta;
-}
-
-export function desmontarInicio(raiz) { montajesInicio.get(raiz)?.desconectar(); }
-export function montarInicio({ raiz, ...dependencias } = {}) {
-  if (!raiz?.querySelector || montajesInicio.has(raiz)) throw new TypeError('Se requiere una raíz de Inicio sin otro montaje.');
-  const documento = raiz.ownerDocument;
-  const buscar = id => { const e = raiz.querySelector(`#${id}`); if (!e) throw new TypeError('Falta un elemento de Inicio.'); return e; };
-  const elementos = Object.fromEntries(['demo-products', 'live-products', 'catalog-status', 'catalog-results',
-    'catalog-count', 'retry', 'refresh', 'catalog-notice', 'recommendations-title'].map(nombre => [nombre, buscar(`home-${nombre}`)]));
-  function renderizar(estado) {
-    elementos['catalog-notice'].dataset.estado = estado.estado;
-    elementos['catalog-status'].textContent = estado.mensaje;
-    elementos['catalog-results'].setAttribute('aria-busy', String(estado.estado === 'cargando'));
-    elementos['demo-products'].hidden = estado.estado !== 'pendiente';
-    elementos['live-products'].hidden = !['listo', 'vacio'].includes(estado.estado);
-    elementos['live-products'].replaceChildren(...estado.vistas.map(v => tarjetaInicio(documento, v)));
-    elementos.retry.hidden = estado.estado !== 'error' || ['VALIDACION', 'CONFIGURACION'].includes(estado.codigo);
-    elementos.refresh.hidden = estado.estado === 'pendiente';
-    elementos.refresh.disabled = estado.estado === 'cargando';
-    elementos['recommendations-title'].textContent = estado.estado === 'pendiente' ? 'Recomendados para ti' : 'Artículos de prueba';
-    elementos['catalog-count'].textContent = estado.estado === 'pendiente' ? '4 artículos de ejemplo de Figma'
-      : estado.estado === 'listo' || estado.estado === 'vacio' ? `${estado.vistas.length} artículos en esta respuesta sintética; no es un total global`
-        : 'No hay una respuesta completada para mostrar';
-  }
-  const controlador = crearControladorInicio({ ...dependencias, alCambiar: renderizar });
-  const consultar = () => { void controlador.consultar(); };
-  elementos.refresh.addEventListener('click', consultar); elementos.retry.addEventListener('click', consultar);
-  let desconectado = false;
-  const montaje = { consultar: controlador.consultar, obtenerEstado: controlador.obtenerEstado, desconectar() {
-    if (desconectado) return;
-    desconectado = true; controlador.desconectar();
-    elementos.refresh.removeEventListener('click', consultar); elementos.retry.removeEventListener('click', consultar);
-    if (montajesInicio.get(raiz) === montaje) montajesInicio.delete(raiz);
-  } };
-  montajesInicio.set(raiz, montaje); controlador.preparar();
-  return montaje;
-}
-
-/* Eventos: sin SDK, datos personales, persistencia, imports ausentes ni red. */
 if (typeof document !== 'undefined') {
   const raiz = document.querySelector('[data-inicio]');
   if (raiz) {
-    montarInicio({ raiz });
-    document.defaultView.addEventListener('pagehide', () => desmontarInicio(raiz));
-    document.defaultView.addEventListener('pageshow', evento => {
-      if (evento.persisted && !montajesInicio.has(raiz)) montarInicio({ raiz });
+    const el = id => document.getElementById(id);
+    const estadoCatalogo = el('home-catalog-status'), resultadoCatalogo = el('home-catalog-results');
+    const productos = el('home-live-products'), contador = el('home-catalog-count'), reintentar = el('home-retry');
+    const reservasEstado = el('home-reservations-status'), titulo = el('home-title');
+    let secuencia = 0, actual = null, identidadClave = '', identidad = null, cancelarAuth = null, cerrada = false;
+
+    async function leerIdentidad() {
+      const respuesta = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+      const id = respuesta?.ok ? respuesta.datos?.id : null;
+      const sesionId = respuesta?.ok ? respuesta.datos?.sesionId : null;
+      return typeof id === 'string' && UUID_MARKETPLACE.test(id) && typeof sesionId === 'string' && UUID_MARKETPLACE.test(sesionId)
+        ? { id: id.toLowerCase(), sesionId: sesionId.toLowerCase() } : null;
+    }
+    function limpiar() {
+      for (const id of ['home-active', 'home-unread', 'home-completed']) el(id).textContent = '—';
+      productos.replaceChildren(); productos.hidden = true; contador.textContent = '';
+      estadoCatalogo.hidden = true; estadoCatalogo.textContent = '';
+      resultadoCatalogo.setAttribute('aria-busy', 'false'); reintentar.hidden = true;
+      titulo.textContent = 'Hola'; reservasEstado.textContent = ''; identidad = null;
+    }
+    function mostrarError(respuesta) {
+      const codigo = respuesta?.error?.codigo;
+      estadoCatalogo.textContent = Object.hasOwn(MENSAJES, codigo) ? MENSAJES[codigo] : MENSAJES.SERVIDOR;
+      estadoCatalogo.hidden = false;
+      reintentar.hidden = codigo === 'VALIDACION' || codigo === 'NO_AUTORIZADO' || codigo === 'CONFIGURACION';
+      productos.replaceChildren(); productos.hidden = true; contador.textContent = 'No hay resultados para mostrar.';
+      resultadoCatalogo.setAttribute('aria-busy', 'false');
+    }
+    async function cargar() {
+      const turno = ++secuencia;
+      actual?.abort(); actual = new AbortController();
+      const signal = actual.signal;
+      limpiar();
+      estadoCatalogo.textContent = 'Consultando publicaciones…'; resultadoCatalogo.setAttribute('aria-busy', 'true');
+      estadoCatalogo.hidden = false;
+      reservasEstado.textContent = 'Consultando tus reservas…';
+      const actor = await leerIdentidad();
+      if (cerrada || turno !== secuencia) return;
+      if (!actor) {
+        identidad = null; identidadClave = '';
+        mostrarError({ error: { codigo: 'NO_AUTORIZADO' } });
+        reservasEstado.textContent = 'Inicia sesión con una cuenta registrada para consultar tus reservas.';
+        return;
+      }
+      identidad = actor; identidadClave = `${actor.id}:${actor.sesionId}`;
+      const [contexto, perfilR, reservasR, catalogoR, noLeidos] = await Promise.all([
+        cargarPresentacionMarketplace(), consultarMiPerfil(), consultarMisReservas({ signal }), consultarCatalogo(FILTROS_RECIENTES, { signal }),
+        consultarMisMensajesNoLeidos({ signal }),
+      ]);
+      if (cerrada || turno !== secuencia || signal.aborted) return;
+      const vigente = await leerIdentidad();
+      if (!vigente || vigente.id !== actor.id || vigente.sesionId !== actor.sesionId) { void reconciliarIdentidad(); return; }
+      if (perfilR?.ok && perfilR.datos.id === actor.id && typeof perfilR.datos.nombreVisible === 'string') {
+        titulo.textContent = `¡Hola, ${perfilR.datos.nombreVisible}!`;
+      }
+      if (noLeidos?.ok) el('home-unread').textContent = String(noLeidos.datos.reduce((n, fila) => n + fila.cantidad, 0)) + (noLeidos.datos.length === 100 ? '+' : '');
+      const accion = document.querySelector('.home-welcome-actions .button-outline');
+      if (perfilR?.ok && accion) {
+        accion.textContent = perfilR.datos.vendedorActivado ? 'Publicar artículo' : 'Activar perfil vendedor';
+        accion.href = perfilR.datos.vendedorActivado ? '/pages/marketplace/publicar.html' : '/pages/vendedor/activar-vendedor.html';
+      }
+      if (reservasR?.ok && Array.isArray(reservasR.datos)) {
+        const sufijo = reservasR.datos.length === 50 ? '+' : '';
+        el('home-active').textContent = reservasR.datos.filter(r => ['pendiente', 'confirmada'].includes(r.estado)).length + sufijo;
+        el('home-completed').textContent = reservasR.datos.filter(r => r.estado === 'completada' && r.compradorId === actor.id).length + sufijo;
+        if (reservasR.datos.length === 50) { el('home-active').textContent = '—'; el('home-completed').textContent = '—'; }
+        reservasEstado.textContent = reservasR.datos.length
+          ? 'Tienes actividad reciente. Abre Reservas para consultar tus operaciones.'
+          : '¡Bienvenido a CampusLoop! Explora artículos y empieza a conectar con tu comunidad.';
+      } else {
+        const codigo = reservasR?.error?.codigo;
+        reservasEstado.textContent = Object.hasOwn(MENSAJES, codigo)
+          ? `No se pudieron consultar las reservas: ${MENSAJES[codigo]}` : 'No se pudieron consultar tus reservas.';
+      }
+      if (!catalogoR?.ok || !Array.isArray(catalogoR.datos)) { mostrarError(catalogoR); return; }
+      try {
+        const tarjetas = await Promise.all(catalogoR.datos.map(articulo => crearTarjetaMarketplace(document, articulo, contexto,
+          { clase: 'home-product' }, signal)));
+        if (cerrada || turno !== secuencia || signal.aborted) return;
+        productos.replaceChildren(...tarjetas); productos.hidden = tarjetas.length === 0;
+        estadoCatalogo.textContent = tarjetas.length ? '' : 'Todavía no hay publicaciones disponibles.';
+        estadoCatalogo.hidden = tarjetas.length > 0;
+        contador.textContent = '';
+        reintentar.hidden = true; resultadoCatalogo.setAttribute('aria-busy', 'false');
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal.aborted || turno !== secuencia) return;
+        mostrarError({ error: { codigo: 'RESPUESTA_INVALIDA' } });
+      }
+    }
+    async function reconciliarIdentidad() {
+      const vigente = await leerIdentidad();
+      if (cerrada) return;
+      const clave = vigente ? `${vigente.id}:${vigente.sesionId}` : '';
+      if (clave === identidadClave) return;
+      identidadClave = clave; identidad = vigente; secuencia++; actual?.abort(); limpiar();
+      if (vigente) solicitarCarga();
+      else {
+        mostrarError({ error: { codigo: 'NO_AUTORIZADO' } });
+        reservasEstado.textContent = 'Inicia sesión con una cuenta registrada para consultar tus reservas.';
+      }
+    }
+    function solicitarCarga() {
+      void cargar().catch(() => {
+        if (!cerrada) {
+          mostrarError({ error: { codigo: 'SERVIDOR' } });
+          reservasEstado.textContent = 'No se pudieron consultar tus reservas.';
+        }
+      });
+    }
+    reintentar.addEventListener('click', solicitarCarga);
+    cancelarAuth = escucharCambiosAuth(() => { void reconciliarIdentidad(); });
+    document.defaultView.addEventListener('pagehide', () => {
+      cerrada = true; secuencia++; actual?.abort(); cancelarAuth?.(); cancelarAuth = null;
     });
+    document.defaultView.addEventListener('pageshow', evento => {
+      if (evento.persisted) { cerrada = false; cancelarAuth = escucharCambiosAuth(() => { void reconciliarIdentidad(); }); solicitarCarga(); }
+    });
+    solicitarCarga();
   }
 }

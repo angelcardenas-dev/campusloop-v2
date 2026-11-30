@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Consulta tus conversaciones y reservas de CampusLoop.">
+  <title>Reservas y mensajes — CampusLoop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+  <script type="module" src="/js/agente-montaje.js"></script>
+  <script type="module" src="/js/reservas-ui.js"></script>
+</head>
+<body class="home-page reservation-page auth-route-pending" data-reservation-view="list">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <div class="home-header-band">
+    <header class="home-header home-screen-header page-width">
+      <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+      <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+        <a href="/pages/marketplace/inicio.html">Inicio</a>
+        <a href="/pages/marketplace/explorar.html">Explorar</a>
+        <a href="/pages/marketplace/publicar.html">Publicar</a>
+        <a href="/pages/reservas/reservas.html" aria-current="page">Reservas</a>
+      </nav>
+      <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+      <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+        <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+        <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+        <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+      </form>
+  <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+    </header>
+  </div>
+
+  <div class="home-viewport home-scroll">
+    <main id="contenido" class="reservation-main page-width" tabindex="-1">
+      <div class="reservation-heading">
+        <h1>Reservas</h1>
+        <p class="reservation-intro">Tu espacio para conversar y coordinar entregas.</p>
+      </div>
+      <p id="reservation-status" class="reservation-status" role="status" aria-live="polite" aria-atomic="true">Comprobando tu sesión…</p>
+      <div id="reservation-error" class="alert" role="alert" hidden></div>
+      <a id="reservation-login" class="button button-primary" href="/pages/auth/login.html" hidden>Iniciar sesión</a>
+
+      <button class="button button-outline reservation-retry" id="reservation-retry" type="button" hidden>Reintentar carga</button><section id="reservation-empty-confirmed" class="panel marketplace-empty" hidden><img src="/assets/icons/reservas.svg" width="56" height="56" alt=""><h2>Todavía no tienes interacciones</h2><p>Explora artículos y contacta a otro estudiante para empezar a conversar y coordinar una entrega.</p><a class="button button-primary" href="/pages/marketplace/explorar.html">Explorar artículos</a></section><div class="reservation-layout" id="reservation-layout" hidden>
+        <section class="reservation-list panel" aria-labelledby="reservation-list-title">
+          <h2 class="reservation-panel-title" id="reservation-list-title" tabindex="-1">Interacciones</h2>
+          <div class="reservation-list-group">
+            <p id="conversation-list-status" class="reservation-muted" role="status" aria-live="polite"></p>
+            <ul class="reservation-interactions" id="conversation-list"></ul>
+            <button class="button button-outline reservation-more" id="conversation-more" type="button" hidden>Cargar más conversaciones</button>
+          </div>
+          
+        </section>
+
+        <section id="reservation-conversation" class="reservation-conversation panel" aria-labelledby="conversation-title" tabindex="-1">
+          <button class="reservation-back" id="chat-back" type="button" hidden>← Volver a interacciones</button>
+          <div id="chat-empty" class="reservation-empty">
+            <h2 id="conversation-title">Conversación</h2>
+            <p>Selecciona una conversación para consultar sus mensajes.</p>
+          </div>
+          <div id="chat-content" hidden>
+            <div class="reservation-person">
+              <span class="avatar reservation-person-avatar" id="conversation-avatar" aria-hidden="true"></span>
+              <div class="reservation-person-copy">
+                <h2 class="reservation-person-name" id="conversation-title-active"></h2>
+                <p class="reservation-person-meta" id="conversation-person-meta"></p>
+              </div>
+            </div>
+            <a id="conversation-article-link" class="reservation-chat-article" href="#">
+              <img id="conversation-article-photo" width="60" height="60" alt="" hidden>
+              <span id="conversation-article-placeholder" aria-hidden="true">Artículo</span>
+              <span><strong id="conversation-product"></strong><small id="conversation-article-price"></small></span>
+            </a>
+            <button class="button button-outline reservation-chat-detail-link" id="chat-view-reservation" type="button">Ver reserva</button>
+            <p id="chat-status" class="reservation-status" role="status" aria-live="polite"></p>
+            <button class="button button-outline reservation-more" id="messages-older" type="button" hidden>Cargar mensajes anteriores</button>
+            <ol class="reservation-messages" id="message-list" aria-label="Mensajes de la conversación" aria-live="polite" aria-relevant="additions text"></ol>
+            <form id="message-form" class="reservation-message-form">
+              <label for="message-text">Mensaje</label>
+              <textarea class="form-control" id="message-text" name="texto" rows="3" maxlength="1000" required autocomplete="off" placeholder="Escribe un mensaje…"></textarea>
+              <p class="reservation-muted" id="message-retry-status" role="status" aria-live="polite"></p>
+              <div class="reservation-form-actions">
+                <button class="button button-primary" id="message-send" type="submit">Enviar mensaje</button>
+                <button class="button button-outline" id="message-retry" type="button" hidden>Reintentar envío</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <aside class="reservation-detail panel" aria-labelledby="reservation-detail-title" tabindex="-1">
+          <button class="reservation-back" id="detail-back" type="button" hidden>← Volver al chat</button>
+          <h2 class="reservation-panel-title" id="reservation-detail-title" tabindex="-1">Detalle de la reserva</h2>
+          <div id="reservation-detail-empty" class="reservation-empty">
+            <p>Selecciona una reserva para revisar su estado y las acciones disponibles.</p>
+          </div>
+          <div id="reservation-detail-content" hidden>
+            <div class="reservation-product-identity">
+              <img class="reservation-product-photo" id="reservation-product-photo" width="64" height="64" alt="" hidden>
+              <span class="reservation-product-photo reservation-photo-empty" id="reservation-photo-empty" aria-hidden="true">Artículo</span>
+              <div class="reservation-product-copy">
+                <h3 class="reservation-product-title" id="reservation-product-title"></h3>
+                <p class="reservation-product-price" id="reservation-product-price"></p>
+              </div>
+            </div>
+            <p class="reservation-product-campus" id="reservation-product-campus"></p>
+            <p class="reservation-product-campus" id="reservation-product-status"></p>
+            <p class="reservation-product-campus" id="reservation-product-description"></p>
+            <p class="reservation-operation" id="reservation-operation-id"></p>
+            <span class="status" id="reservation-state"></span>
+            <ol id="reservation-progress" class="reservation-progress" aria-label="Progreso de la operación"></ol>
+            <p class="reservation-date" id="reservation-date"></p>
+            <p class="reservation-muted" id="reservation-close-reason"></p>
+            <div class="reservation-detail-section">
+              <h3 class="reservation-group-title">Coordinación de entrega</h3>
+              <p id="meeting-place-current" class="reservation-muted"></p>
+              <form id="meeting-place-form" class="reservation-action-form" hidden>
+                <label for="meeting-place-select" id="meeting-place-label">Punto oficial</label>
+                <select class="form-control" id="meeting-place-select"></select>
+                <label for="meeting-place-custom">O indica una zona pública acordada</label>
+                <input class="form-control" id="meeting-place-custom" type="text" minlength="3" maxlength="100" autocomplete="off">
+                <label for="meeting-place-reference">Referencia de la zona pública</label>
+                <input class="form-control" id="meeting-place-reference" type="text" maxlength="150" autocomplete="off">
+                <label for="meeting-place-date">Fecha y hora de entrega</label>
+                <input class="form-control" id="meeting-place-date" type="datetime-local" required>
+                <button class="button button-outline" id="meeting-place-submit" type="submit"></button>
+              </form>
+              <p id="meeting-place-status" class="reservation-muted" role="status" aria-live="polite"></p>
+            </div>
+            <div class="reservation-actions" id="reservation-actions"></div>
+            <form id="rating-form" class="reservation-action-form" hidden>
+              <h3 class="reservation-group-title">Calificar el intercambio</h3>
+              <label for="rating-stars">Calificación</label>
+              <select class="form-control" id="rating-stars" required>
+                <option value="">Selecciona de 1 a 5 estrellas</option>
+                <option value="1">1 estrella</option><option value="2">2 estrellas</option>
+                <option value="3">3 estrellas</option><option value="4">4 estrellas</option><option value="5">5 estrellas</option>
+              </select>
+              <label for="rating-comment">Comentario (opcional)</label>
+              <textarea class="form-control" id="rating-comment" rows="3" maxlength="1000"></textarea>
+              <button class="button button-outline" id="rating-submit" type="submit">Enviar calificación</button>
+            </form>
+            <p id="reservation-action-status" class="reservation-status" role="status" aria-live="polite"></p>
+            <div class="reservation-safety"><strong>Encuentro seguro</strong><p>Acuerden una zona pública para la entrega. El pago se coordina fuera de CampusLoop.</p></div>
+          </div>
+        </aside>
+      </div>
+      <noscript>Activa JavaScript para consultar tus conversaciones y reservas.</noscript>
+    </main>
+  </div>
+
+  <nav class="home-bottom home-screen-bottom" aria-label="Navegación móvil">
+    <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt=""><span>Inicio</span></a>
+    <a href="/pages/marketplace/explorar.html"><img src="/assets/icons/explorar.svg" width="24" height="24" alt=""><span>Explorar</span></a>
+    <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt=""><span>Publicar</span></a>
+    <a href="/pages/reservas/reservas.html" aria-current="page"><img src="/assets/icons/reservas.svg" width="24" height="24" alt=""><span>Reservas</span></a>
+  </nav>
+<script type="module" src="/js/notificaciones-ui.js"></script></body>
+</html>
