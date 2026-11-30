@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusLoop - Activar perfil vendedor</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/agente.css">
+    <script type="module" src="/js/agente-montaje.js"></script>
+    <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+</head>
+<body class="activate-page-bg matias-page auth-route-pending">
+
+    <!-- HEADER GLOBAL -->
+      <div class="home-header-band">
+    <header class="home-header home-screen-header page-width">
+      <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+      <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+        <a href="/pages/marketplace/inicio.html">Inicio</a>
+        <a href="/pages/marketplace/explorar.html">Explorar</a>
+        <a href="/pages/marketplace/publicar.html" aria-current="page">Publicar</a>
+        <a href="/pages/reservas/reservas.html">Reservas</a>
+      </nav>
+      <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+      <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+        <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+        <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+        <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+      </form>
+  <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+    </header>
+  </div>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="activate-container page-width">
+        
+        <div class="activate-header-text">
+            <h1>Activa tu perfil vendedor</h1>
+            <p class="subtitle">Tu cuenta ya permite comprar y reservar. Activa el perfil solo cuando quieras publicar.</p>
+        </div>
+
+        <div class="activate-layout">
+            <!-- COLUMNA IZQUIERDA: Beneficios -->
+            <div class="activate-sidebar-card">
+                <span id="insignia-estado-vendedor" class="status-badge bg-gris">Consultando estado</span>
+                <h2>Vende lo que ya no usas</h2>
+                <p class="subtitle-small">Publica tus artículos y conecta con estudiantes de Lima. Activar el perfil no te asigna ventas ni reputación.</p>
+                
+                <div class="activate-process">
+                    <div class="process-step">
+                        <span class="step-title">1 · Completa tus datos</span>
+                        <span class="small-text">Indica si es tu primera vez vendiendo.</span>
+                    </div>
+                    <div class="process-step">
+                        <span class="step-title">2 · Validación</span>
+                        <span class="small-text">Revisamos los datos y las evidencias solo cuando corresponda.</span>
+                    </div>
+                    <div class="process-step">
+                        <span class="step-title">3 · Empieza a publicar</span>
+                        <span class="small-text">Recibirás una confirmación cuando tu perfil esté activo.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- COLUMNA DERECHA: Formulario -->
+            <div class="activate-form-section activate-experience-form">
+                <h3 id="activate-experience-title">Información de tu experiencia</h3>
+                <fieldset class="activate-experience-choice">
+                    <legend>¿Tienes experiencia vendiendo?</legend>
+                    <label class="activate-choice" for="primera-vez-vendedor">
+                        <input type="radio" name="experiencia" id="primera-vez-vendedor" value="primera-vez" aria-controls="activate-first-time" checked>
+                        <span>Es mi primera vez</span>
+                    </label>
+                    <label class="activate-choice" for="experiencia-vendedor">
+                        <input type="radio" name="experiencia" id="experiencia-vendedor" value="con-experiencia" aria-controls="activate-experienced">
+                        <span>Sí, tengo experiencia</span>
+                    </label>
+                </fieldset>
+
+                <div class="activate-first-time" id="activate-first-time">
+                    <div class="activate-experience-note">
+                        <strong>Puedes comenzar sin experiencia</strong>
+                        <p>No necesitas ventas previas ni evidencias para solicitar tu activación.</p>
+                    </div>
+                    <div class="activate-experience-field">
+                        <label for="campus-activacion">Universidad / campus</label>
+                        <input id="campus-activacion" type="text" value="Consultando tu perfil…" readonly>
+                    </div>
+                </div>
+
+                <div class="activate-experienced" id="activate-experienced">
+                    <div class="activate-experience-field">
+                        <label for="categorias-experiencia">Categorías que sueles vender</label>
+                        <input id="categorias-experiencia" type="text" maxlength="150" placeholder="Indica las categorías de tus artículos">
+                    </div>
+                    <div class="activate-experience-field">
+                        <label for="antiguedad-experiencia">¿Desde hace cuánto vendes?</label>
+                        <select id="antiguedad-experiencia">
+                            <option value="">Selecciona el tiempo de experiencia</option>
+                            <option value="menos-6-meses">Menos de 6 meses</option>
+                            <option value="6-12-meses">Entre 6 meses y 1 año</option>
+                            <option value="mas-1-ano">Más de 1 año</option>
+                        </select>
+                    </div>
+                    <div class="activate-experience-field">
+                        <label for="descripcion-experiencia">Describe tu experiencia</label>
+                        <textarea id="descripcion-experiencia" rows="1" maxlength="1000" placeholder="Productos vendidos y experiencia con compradores."></textarea>
+                    </div>
+                    <div class="activate-experience-field">
+                        <label for="referencias-experiencia">Enlaces o referencias (opcional)</label>
+                        <input id="referencias-experiencia" type="text" maxlength="500" placeholder="https://">
+                    </div>
+                </div>
+
+                <div class="checkbox-group activate-acceptance">
+                    <input type="checkbox" id="terminos" required>
+                    <label for="terminos">Acepto las normas de publicación y convivencia.</label>
+                </div>
+
+                <details class="activate-norms">
+                    <summary>Leer normas y datos de la solicitud</summary>
+                    <p id="estado-normas-vendedor" role="status" aria-live="polite">Cargando normas vigentes…</p>
+                    <p id="contenido-normas-vendedor"></p>
+                    <p>La solicitud comunica si tienes experiencia y tu aceptación de las normas. Los detalles de experiencia se conservan únicamente en tu borrador de este navegador.</p>
+                </details>
+
+                <div class="activate-form-actions">
+                    <button type="button" id="solicitar-activacion" class="btn-primary" aria-describedby="estado-vendedor">Enviar solicitud</button>
+                    <button type="button" id="guardar-borrador-vendedor" class="btn-secondary" disabled>Guardar borrador</button>
+                </div>
+                <p id="estado-borrador-vendedor" class="activate-form-feedback" role="status" aria-live="polite"></p>
+                <p id="estado-vendedor" class="activate-form-feedback" role="status" aria-live="polite">Comprobando tu solicitud…</p>
+                <div id="perfil-vendedor-aprobado" class="status-alert" hidden>
+                    <strong>Perfil vendedor activo</strong>
+                    <span>El servicio confirmó la aprobación. Conservas tus funciones de comprador.</span>
+                    <a id="enlace-publicar-aprobado" href="/pages/marketplace/publicar.html" class="btn-primary" hidden>Publicar artículo</a>
+                </div>
+                <button type="button" id="reintentar-estado-vendedor" class="activate-state-refresh">Consultar estado de mi solicitud</button>
+                <script type="module">
+                    import { obtenerUsuarioActual, escucharCambiosAuth } from '/js/auth.js';
+                    import { consultarMiPerfil } from '/js/perfiles.js';
+                    import { consultarCampusPorId, consultarUniversidades } from '/js/directorios.js';
+
+                    const el = id => document.getElementById(id);
+                    const campos = ['categorias-experiencia', 'antiguedad-experiencia', 'descripcion-experiencia', 'referencias-experiencia'];
+                    const guardar = el('guardar-borrador-vendedor');
+                    const aviso = el('estado-borrador-vendedor');
+                    let actor = null, turno = 0, activo = true, detener = null;
+                    const clave = id => 'campusloop.activacion.borrador.v1.' + id;
+                    const igual = (a, b) => a?.id === b?.id && a?.sesionId === b?.sesionId;
+                    async function identidad() {
+                        const r = await obtenerUsuarioActual({ verificarSesionMemoria: true });
+                        return r?.ok && r.datos?.id && r.datos?.sesionId ? r.datos : null;
+                    }
+                    function vaciar() {
+                        campos.forEach(id => { el(id).value = ''; });
+                        el('primera-vez-vendedor').checked = true;
+                        el('terminos').checked = false;
+                        aviso.textContent = '';
+                        el('campus-activacion').value = 'Completa tu campus desde Mi cuenta';
+                    }
+                    async function cargar() {
+                        const revision = ++turno;
+                        guardar.disabled = true;
+                        const actual = await identidad().catch(() => null);
+                        if (!activo || revision !== turno) return;
+                        if (actual && igual(actor, actual)) { guardar.disabled = false; return; }
+                        vaciar(); actor = actual;
+                        if (!actual) return;
+                        try {
+                            const borrador = JSON.parse(localStorage.getItem(clave(actual.id)) || 'null');
+                            if (borrador?.version === 1 && typeof borrador.experiencia === 'boolean') {
+                                el(borrador.experiencia ? 'experiencia-vendedor' : 'primera-vez-vendedor').checked = true;
+                                campos.forEach(id => {
+                                    const valor = borrador.campos?.[id];
+                                    if (typeof valor === 'string' && valor.length <= (el(id).maxLength > 0 ? el(id).maxLength : 30)) el(id).value = valor;
+                                });
+                            }
+                        } catch { /* El almacenamiento del borrador es opcional. */ }
+                        guardar.disabled = false;
+                        try {
+                            const perfil = await consultarMiPerfil();
+                            if (!perfil?.ok || perfil.datos.id !== actual.id || !perfil.datos.campusId) return;
+                            const [campus, universidades] = await Promise.all([consultarCampusPorId(perfil.datos.campusId), consultarUniversidades()]);
+                            const vigente = await identidad();
+                            if (!activo || revision !== turno || !igual(actual, vigente)) return;
+                            const sede = campus?.ok ? campus.datos?.[0] : null;
+                            const universidad = universidades?.ok ? universidades.datos.find(item => item.id === sede?.universidadId) : null;
+                            if (sede) el('campus-activacion').value = [universidad?.sigla || universidad?.nombre, sede.nombre].filter(Boolean).join(' · ');
+                        } catch { /* Se conserva la indicación de completar el perfil. */ }
+                    }
+                    guardar.addEventListener('click', async () => {
+                        const capturado = actor, revision = turno;
+                        if (!capturado || guardar.disabled) return;
+                        guardar.disabled = true;
+                        try {
+                            const vigente = await identidad();
+                            if (!activo || revision !== turno || !igual(capturado, vigente)) return;
+                            localStorage.setItem(clave(capturado.id), JSON.stringify({ version: 1,
+                                experiencia: el('experiencia-vendedor').checked,
+                                campos: Object.fromEntries(campos.map(id => [id, el(id).value])) }));
+                            aviso.textContent = 'Borrador guardado en este navegador. Todavía no se ha enviado la solicitud.';
+                        } catch { if (activo && revision === turno) aviso.textContent = 'No se pudo guardar el borrador. Tus datos siguen en el formulario.'; }
+                        finally { if (activo && revision === turno) guardar.disabled = false; }
+                    });
+                    function conectar() {
+                        detener = escucharCambiosAuth(() => {
+                            turno++; guardar.disabled = true;
+                            setTimeout(() => { if (activo) void cargar(); }, 0);
+                        });
+                        void cargar();
+                    }
+                    window.addEventListener('pagehide', () => { activo = false; turno++; detener?.(); actor = null; vaciar(); guardar.disabled = true; });
+                    window.addEventListener('pageshow', evento => { if (evento.persisted) { activo = true; conectar(); } });
+                    conectar();
+                </script>
+            </div>
+        </div>
+    </main>
+
+    <!-- BARRA DE NAVEGACIÓN MÓVIL -->
+    <nav class="home-bottom home-screen-bottom" aria-label="Navegación móvil">
+        <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt=""><span>Inicio</span></a>
+        <a href="/pages/marketplace/explorar.html"><img src="/assets/icons/explorar.svg" width="24" height="24" alt=""><span>Explorar</span></a>
+        <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt=""><span>Publicar</span></a>
+        <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt=""><span>Reservas</span></a>
+    </nav>
+    <script src="/js/vendedor.js"></script>
+    <script type="module" src="/js/activar-vendedor-integracion.js"></script>
+    <script type="module" src="/js/notificaciones-ui.js"></script>
+</body>
+</html>

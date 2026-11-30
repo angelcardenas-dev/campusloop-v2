@@ -7,3 +7,29 @@ Thumbs.db
 
 # Registros temporales
 *.log
+
+# Dependencias y caché
+node_modules/
+.pnpm-store/
+
+# Metadatos temporales de Supabase CLI
+/supabase/.temp/
+
+# Artefacto de compilacion
+/dist/
+/coverage/
+
+/node_modules/
+
+# Netlify
+.netlify/
+
+# Configuracion y secretos locales
+.env
+.env.*
+!.env.example
+.netlify/
+.pnpm-store/
+
+# Referencias visuales locales de Figma; excluir del repositorio
+/referencias-figma/

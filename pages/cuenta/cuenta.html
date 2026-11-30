@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Mi cuenta de CampusLoop. Consulta tu sesión y las funciones disponibles.">
+  <title>Mi cuenta — CampusLoop</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/agente.css">
+  <script type="module" src="/js/agente-montaje.js"></script>
+  <script type="module">import { protegerRutaAutenticada } from '/js/auth.js'; const acceso = await protegerRutaAutenticada(); if (acceso !== false) document.body.classList.remove('auth-route-pending');</script>
+</head>
+<body class="home-page account-page auth-route-pending">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+  <p id="account-demo" class="visually-hidden">Tu perfil y actividad en CampusLoop.</p>
+  <p id="account-static" class="visually-hidden">Acción demostrativa sin funcionamiento. No edita el perfil, no abre operaciones ni calificaciones y no guarda información.</p>
+  <p id="account-pending" class="visually-hidden">Opción pendiente de integración. Esta pantalla no realiza búsquedas ni abre otra página.</p>
+
+  <div class="home-header-band">
+  <header class="home-header home-screen-header page-width">
+    <a class="brand" href="/index.html" aria-label="CampusLoop, volver a la portada pública"><img src="/assets/icons/campus-32.svg" width="32" height="32" alt="">CampusLoop</a>
+    <nav class="home-nav home-screen-nav" aria-label="Navegación principal">
+      <a href="/pages/marketplace/inicio.html">Inicio</a>
+      <a href="/pages/marketplace/explorar.html">Explorar</a>
+      <a href="/pages/marketplace/publicar.html">Publicar</a>
+      <a href="/pages/reservas/reservas.html">Reservas</a>
+    </nav>
+    <!-- Buscar prepara la consulta del catálogo; no envía formularios HTML. -->
+    <form class="home-search home-screen-search" action="/pages/marketplace/explorar.html" method="get" role="search">
+      <button type="submit"><img src="/assets/icons/explorar-20.svg" width="20" height="20" alt=""></button>
+      <label class="visually-hidden" for="explore-header-search">Buscar artículos; pulsa Enter para aplicar</label>
+      <input id="explore-header-search" type="search" name="q" maxlength="120" placeholder="Buscar artículos...">
+    </form>
+  <button class="home-notifications home-icon-control" type="button" aria-label="Notificaciones" aria-disabled="true" title="Notificaciones"><img src="/assets/icons/campana.svg" width="24" height="24" alt=""></button>
+      <a class="home-account-link" href="/pages/cuenta/cuenta.html" aria-current="page" aria-label="Mi cuenta"><span class="avatar avatar-initials" aria-hidden="true"></span></a>
+    </header>
+  </div>
+
+  <div class="home-viewport home-scroll" role="region" aria-label="Contenido desplazable de Mi cuenta" tabindex="0">
+    <main id="contenido" class="account-main page-width" tabindex="-1">
+      <div class="account-heading">
+        <h1>Mi cuenta</h1>
+        <p class="account-intro">Gestiona tu perfil, tus operaciones y tu participación en la comunidad.</p>
+        <div id="cuenta-mensaje" role="status" aria-live="polite" hidden></div>
+        <p id="cuenta-reintentar-zona" hidden><button id="cuenta-reintentar" class="button button-outline" type="button">Reintentar</button></p>
+        <p id="cuenta-acceso" hidden><a class="button button-primary" href="/pages/auth/login.html">Iniciar sesión</a></p>
+      </div>
+
+      <div class="account-layout">
+        <section class="account-identity panel" aria-labelledby="account-name">
+          <span class="account-avatar avatar-initials" id="cuenta-avatar" hidden></span>
+          <h2 class="account-name" id="account-name">Mi cuenta</h2>
+          <p class="account-university" id="cuenta-universidad">Completa tu universidad y campus</p>
+          <p class="account-email" id="cuenta-correo" hidden></p>
+          <p class="account-verified" id="cuenta-verificado" hidden></p>
+          <button id="cuenta-editar-perfil" class="button button-outline account-action" type="button">Editar perfil</button>
+
+          <section class="account-seller" aria-labelledby="account-seller-title">
+            <h3 class="account-seller-title" id="account-seller-title">Perfil vendedor</h3>
+            <span class="status" id="cuenta-vendedor-estado">Pendiente de verificación</span>
+            <a class="button button-primary account-action"
+               href="/pages/vendedor/activar-vendedor.html">
+              Activar perfil vendedor
+            </a>
+          </section>
+
+          <p id="cuenta-cerrar-sesion-zona" hidden><button id="cuenta-cerrar-sesion" class="button account-signout account-action" type="button"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 16l4-4-4-4M20 12H9"/></svg><span>Cerrar sesión</span></button></p>
+
+          <nav class="account-tabs" aria-label="Secciones de Mi cuenta">
+            <ul class="account-tab-list">
+            <li><button class="account-tab" type="button" data-cuenta-seccion="resumen">Resumen</button></li>
+            <li><button class="account-tab" type="button" data-cuenta-seccion="compras">Mis compras</button></li>
+            <li><button class="account-tab" type="button" data-cuenta-seccion="recibidas">Calificaciones recibidas</button></li>
+            <li><button class="account-tab" type="button" data-cuenta-seccion="realizadas">Calificaciones realizadas</button></li>
+            <li><button class="account-tab" type="button" data-cuenta-seccion="configuracion">Configuración</button></li>
+            <li><a class="account-tab" href="/pages/reservas/reservas.html">Reservas</a></li>
+            <li><a class="account-tab" href="/pages/marketplace/mis-publicaciones.html">Mis publicaciones</a></li>
+          </ul>
+        </nav>
+        </section>
+
+        <div class="account-content">
+          <div id="cuenta-pendiente" aria-live="polite"></div>
+          <section id="cuenta-configuracion" class="panel account-settings" aria-labelledby="cuenta-configuracion-titulo" hidden>
+            <h2 id="cuenta-configuracion-titulo">Configuración</h2>
+            <div id="cuenta-edicion" class="account-edit" hidden>
+              <form id="cuenta-edicion-form" novalidate>
+                <label for="cuenta-edicion-nombre">Nombre completo</label>
+                <input id="cuenta-edicion-nombre" type="text" minlength="2" maxlength="100" autocomplete="name" required>
+                <fieldset class="account-settings-location">
+                  <legend>Universidad / campus</legend>
+                  <div class="account-settings-location-fields">
+                    <div>
+                      <label for="cuenta-edicion-universidad">Universidad</label>
+                      <select id="cuenta-edicion-universidad" required><option value="">Selecciona una universidad</option></select>
+                    </div>
+                    <div>
+                      <label for="cuenta-edicion-campus">Campus</label>
+                      <select id="cuenta-edicion-campus" required disabled><option value="">Selecciona una universidad primero</option></select>
+                    </div>
+                  </div>
+                </fieldset>
+                <label for="cuenta-configuracion-correo">Correo universitario</label>
+                <input id="cuenta-configuracion-correo" type="email" readonly aria-readonly="true" placeholder="Correo no disponible">
+                <p class="account-settings-help">Los cambios de correo requieren una nueva verificación universitaria. Para solicitar el perfil vendedor, selecciona un campus activo.</p>
+                <p id="cuenta-edicion-estado" role="status" aria-live="polite"></p>
+                <button class="button button-primary" type="submit">Guardar cambios</button>
+              </form>
+            </div>
+          </section>
+          <section id="cuenta-revision" class="panel account-review" aria-labelledby="cuenta-revision-titulo" hidden>
+            <div class="account-review-heading">
+              <div>
+                <h2 id="cuenta-revision-titulo">Revisión de solicitudes de vendedor</h2>
+                <span id="cuenta-revision-contador" class="account-review-total">0 pendientes</span>
+              </div>
+              <button id="cuenta-revision-actualizar" class="button button-outline" type="button">Actualizar</button>
+            </div>
+            <p id="cuenta-revision-estado" role="status" aria-live="polite">Consultando solicitudes…</p>
+            <p id="cuenta-revision-aviso" class="account-review-notice" role="status" aria-live="polite"></p>
+            <div id="cuenta-revision-lista"></div>
+            <button id="cuenta-revision-mas" class="button button-outline" type="button" hidden>Cargar más solicitudes</button>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <nav class="home-bottom home-screen-bottom" aria-label="Navegación móvil">
+    <a href="/pages/marketplace/inicio.html"><img src="/assets/icons/campus.svg" width="24" height="24" alt=""><span>Inicio</span></a>
+    <a href="/pages/marketplace/explorar.html"><img src="/assets/icons/explorar.svg" width="24" height="24" alt=""><span>Explorar</span></a>
+    <a href="/pages/marketplace/publicar.html"><img src="/assets/icons/publicar.svg" width="24" height="24" alt=""><span>Publicar</span></a>
+    <a href="/pages/reservas/reservas.html"><img src="/assets/icons/reservas.svg" width="24" height="24" alt=""><span>Reservas</span></a>
+  </nav>
+  <script type="module" src="/js/cuenta.js"></script>
+  <script type="module" src="/js/cuenta-edicion.js"></script>
+  <script type="module" src="/js/cuenta-revision.js"></script>
+  <script type="module" src="/js/notificaciones-ui.js"></script>
+</body>
+</html>
